@@ -1,7 +1,8 @@
 {
-  "name": "NflxMultiSubs",
-  "description": "Bilingual Subtitles for Netflix (fixed)",
-  "author": "Dan Chen, Gert Mertes",
+  "name": "cuemosaic",
+  "displayName": "CueMosaic",
+  "description": "Two official subtitle tracks, displayed together",
+  "author": "22sandwich",
   "version": "3.0.3",
   "license": "MIT",
   "private": true,

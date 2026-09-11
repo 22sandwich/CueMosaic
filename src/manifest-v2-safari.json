@@ -1,7 +1,7 @@
 {
-    "name": "NflxMultiSubs Safari (Development)",
+    "name": "CueMosaic",
     "manifest_version": 2,
-    "author": "Dan Chen, Gert Mertes",
+    "author": "22sandwich",
     "permissions": [
         "storage",
         "https://www.netflix.com/*"

@@ -1,8 +1,8 @@
 <p align="center"><a href="README.md">English</a> · <a href="README_cn.md">中文</a></p>
 
-# NflxMultiSubs
+# CueMosaic
 
-NflxMultiSubs adds a secondary subtitle selector to the Netflix player so two official subtitle tracks can be displayed at the same time. This repository contains a modern macOS Safari Web Extension port while retaining the Chrome and Firefox builds.
+CueMosaic adds a secondary subtitle selector to the Netflix player so two official subtitle tracks can be displayed at the same time. The primary product is a macOS Safari Web Extension; Chrome and Firefox builds remain available for development.
 
 The extension uses only subtitle tracks that Netflix makes available for the current title, account, and region. It does not use machine translation, external subtitle providers, proxy services, or telemetry. Subtitle metadata and files are handled locally in the browser and fetched directly from Netflix's official URLs.
 
@@ -27,7 +27,7 @@ Requires Node.js 20.9 or later and npm.
 
 ```sh
 git clone <repository-url>
-cd NflxMultiSubs
+cd <checkout-directory>
 npm ci
 npm test
 npm run build
@@ -36,6 +36,8 @@ npm run build
 Generated output is written to `build/chrome`, `build/firefox`, and `build/safari`. These directories are build artifacts and are not committed.
 
 For Safari packaging, Xcode development builds, extension enablement, testing, and diagnostics, follow [SAFARI.md](SAFARI.md). The generated Xcode project is local build output; source files, the Safari manifest, and the project generator remain tracked in this repository.
+
+The native targets and shared scheme are named **CueMosaic** and **CueMosaic Extension**. Their Bundle IDs are `io.22sandwich.cuemosaic` and `io.22sandwich.cuemosaic.extension`.
 
 ## Privacy
 
@@ -51,7 +53,7 @@ Do not attach HAR files, cookies, complete manifests, or signed subtitle URLs to
 
 Maintained by **22sandwich**.
 
-Based on [NflxMultiSubs](https://github.com/gmertes/NflxMultiSubs) by Dan Chen and Gert Mertes. The original project history, attribution, and MIT License are retained. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+CueMosaic is based on [NflxMultiSubs](https://github.com/gmertes/NflxMultiSubs) by Dan Chen and Gert Mertes. The original project history, attribution, and MIT License are retained. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 This project is independently maintained and is not affiliated with, endorsed by, or sponsored by Netflix, Inc. Netflix and related marks belong to their respective owners.
 

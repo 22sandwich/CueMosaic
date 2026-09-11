@@ -1,5 +1,5 @@
 // wraper console.xxx() to add prefix
-const prefix = BROWSER === 'safari' ? '[NflxMultiSubs Safari]' : 'NflxMultiSubs>';
+const prefix = BROWSER === 'safari' ? '[CueMosaic Safari]' : 'CueMosaic>';
 // Do not expose signed CDN URLs or raw exceptions (which may contain URLs).
 const safe = value => {
   if (BROWSER !== 'safari') return value;

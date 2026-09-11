@@ -1,6 +1,6 @@
-# Safari version
+# CueMosaic for Safari
 
-这是基于当前 Chrome 3.0.3 共享源码的 macOS Safari Web Extension 开发版。只使用当前 Netflix title/account/地区正常暴露的官方字幕轨，没有翻译服务、外部字幕、第三方服务器、遥测或代理。
+CueMosaic 是基于当前共享源码的 macOS Safari Web Extension。它只使用当前 Netflix title/account/地区正常暴露的官方字幕轨，没有翻译服务、外部字幕、第三方服务器、遥测或代理。
 
 **状态：npm install、三浏览器构建、17 项 Node 回归检查、Xcode 原生构建及 ad-hoc 签名校验均已通过。真实 Safari 已确认官方第二字幕语言轨可以出现；首次打开菜单短暂为空，已据此增加 metadata/player/menu readiness 协调，更新版仍需复测首次打开和英文 CC + 简体中文双字幕。** 完整数据流、旧版空列表的候选原因和修改说明见 [分析记录](docs/SAFARI_ANALYSIS.md)。
 
@@ -15,7 +15,7 @@
 所有命令在本仓库目录执行：
 
 ```sh
-cd /path/to/your/NflxMultiSubs-checkout
+cd /path/to/your/CueMosaic-checkout
 ```
 
 这台机器默认 shell 曾使用 Node 11。使用已安装的 Node 20：
@@ -80,21 +80,21 @@ npm run safari:project
 ```sh
 xcrun safari-web-extension-packager build/safari \
   --project-location safari-project \
-  --app-name NflxMultiSubsSafari \
-  --bundle-identifier org.local.NflxMultiSubsSafari \
+  --app-name CueMosaic \
+  --bundle-identifier io.22sandwich.cuemosaic \
   --swift --macos-only --no-open --no-prompt
 ```
 
 本机实际生成的工程是：
 
 ```sh
-open safari-project/NflxMultiSubsSafari/NflxMultiSubsSafari.xcodeproj
+open safari-project/CueMosaic/CueMosaic.xcodeproj
 ```
 
-`xcodebuild -list` 已确认 scheme 为 `NflxMultiSubsSafari`，targets 为 `NflxMultiSubsSafari` 和 `NflxMultiSubsSafari Extension`。
+`xcodebuild -list` 应显示共享 scheme `CueMosaic`，targets 为 `CueMosaic` 和 `CueMosaic Extension`。
 脚本不自动覆盖已有工程，保留你后续的签名设置；资源引用 `build/safari`，所以再次 webpack build 后，在 Xcode 中重新 Build/Run 即可。
 
-`org.local.NflxMultiSubsSafari` 用于本地开发；发布和正式签名应使用你自己的唯一 bundle identifier。此任务不发布 App Store。
+Host App 使用 `io.22sandwich.cuemosaic`，Safari Extension 使用 `io.22sandwich.cuemosaic.extension`。生成脚本会核对两者，并安装仓库内的完整 macOS AppIcon 资源集。此流程不上传 App Store。
 
 packager 输出保存到 `safari-project/packager.log`。本机 Xcode 26.6 packager **没有报告 manifest compatibility warnings**。以后工具输出出现 warnings 时必须逐条检查，尤其 content_scripts、run_at、background、storage、web_accessible_resources；这些会影响核心链路。不要因工程生成成功忽略 warning。脚本不使用 `--force`。
 
@@ -102,8 +102,8 @@ packager 输出保存到 `safari-project/packager.log`。本机 Xcode 26.6 packa
 
 ## Run in Xcode
 
-1. 打开生成的 `NflxMultiSubsSafari.xcodeproj`。
-2. 选择 scheme **NflxMultiSubsSafari**，运行目的地为 **My Mac**，对应容器 app target `NflxMultiSubsSafari`；extension target `NflxMultiSubsSafari Extension` 会随 app 一起构建。
+1. 打开生成的 `CueMosaic.xcodeproj`。
+2. 选择 scheme **CueMosaic**，运行目的地为 **My Mac**，对应容器 app target `CueMosaic`；extension target `CueMosaic Extension` 会随 app 一起构建。
 3. 在 app 与 extension 两个 target 的 Signing & Capabilities 中检查签名。本机开发可在两个 target 的 Build Settings 中将 Code Signing Style 设为 Manual、Code Signing Identity 设为 **Sign to Run Locally**（ad-hoc），Team 留空；也可使用你自己的 Development Team 和 Automatic Signing。本地 ad-hoc 构建需要 Safari 的 Allow unsigned extensions。不要为此改动 Netflix 权限或系统 DRM。
 4. Product → Run（⌘R），运行 containing app，让 Safari 发现扩展。
 5. 若 Xcode 要求签名身份/Team，使用你自己的开发身份；不要把别人的 Team ID 写入共享源码。仅 `CODE_SIGNING_ALLOWED=NO` 的命令行编译只能验证编译，不代表已注册或已安装可用扩展。
@@ -112,19 +112,19 @@ packager 输出保存到 `safari-project/packager.log`。本机 Xcode 26.6 packa
 
 ```sh
 xcodebuild \
-  -project safari-project/NflxMultiSubsSafari/NflxMultiSubsSafari.xcodeproj \
-  -scheme NflxMultiSubsSafari -configuration Debug \
+  -project safari-project/CueMosaic/CueMosaic.xcodeproj \
+  -scheme CueMosaic -configuration Debug \
   -destination 'platform=macOS,arch=arm64' \
-  -derivedDataPath /private/tmp/NflxMultiSubsSafariDerivedData \
+  -derivedDataPath /private/tmp/CueMosaicDerivedData \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
 ```
 
 本机实际构建结果为 `BUILD SUCCEEDED`，`codesign --verify --deep --strict` 通过，包内 manifest 和四个 JS entry 与 `build/safari` 字节一致。两个 target 均出现 `Metadata extraction skipped. No AppIntents.framework dependency found.` warning：本扩展不使用 AppIntents，因此不需要该 metadata；不是 Safari manifest/API 不兼容。
 
-产物为 `/private/tmp/NflxMultiSubsSafariDerivedData/Build/Products/Debug/NflxMultiSubsSafari.app`，可以直接启动已构建的本机开发 app：
+产物为 `/private/tmp/CueMosaicDerivedData/Build/Products/Debug/CueMosaic.app`，可以直接启动已构建的本机开发 app：
 
 ```sh
-open /private/tmp/NflxMultiSubsSafariDerivedData/Build/Products/Debug/NflxMultiSubsSafari.app
+open /private/tmp/CueMosaicDerivedData/Build/Products/Debug/CueMosaic.app
 ```
 
 该命令仅启动容器，仍需按下一节在 Safari 中启用扩展和网站权限。临时目录可能被系统清理，可按上面命令重新构建。
@@ -133,10 +133,10 @@ open /private/tmp/NflxMultiSubsSafariDerivedData/Build/Products/Debug/NflxMultiS
 
 ## Enable Safari extension
 
-1. 关闭旧版 NflxMultiSubs 和会修改同一字幕菜单的其他扩展，避免同时注入。
+1. 关闭旧版扩展和会修改同一字幕菜单的其他扩展，避免同时注入。
 2. Safari → Settings → Advanced → 打开 **Show features for web developers**（旧版叫 Show Develop menu）。
 3. 本地 unsigned/ad-hoc 开发版：Safari → Settings → Developer → **Allow unsigned extensions**。旧 Safari 的入口在 Develop 菜单；重启 Safari 后可能要重新开启。
-4. Safari → Settings → Extensions → 启用 **NflxMultiSubs Safari (Development)**。
+4. Safari → Settings → Extensions → 启用 **CueMosaic**。
 5. 在该扩展的 Website Access / Edit Websites 中允许 `www.netflix.com`，选择 **Always Allow**；也可在 Netflix 页点击扩展按钮处理网站授权。需要覆盖 Netflix 首页与 watch 页面，才能捕获预加载 manifest。
 6. 启用或更新扩展后关闭旧 Netflix 播放标签，重新打开 Netflix 或完整刷新。仅 SPA 跳转无法恢复扩展启用前错过的 manifest。
 
@@ -169,7 +169,7 @@ open /private/tmp/NflxMultiSubsSafariDerivedData/Build/Products/Debug/NflxMultiS
 在 Netflix 页打开 Safari → Develop → Show Web Inspector（⌥⌘I），选择 Console，在过滤栏输入：
 
 ```text
-[NflxMultiSubs Safari]
+[CueMosaic Safari]
 ```
 
 打开 Inspector 后刷新页面，复现一次。不要复制整个 Console、Network dump、HAR、manifest、完整下载地址、cookie 或认证信息。
@@ -191,7 +191,7 @@ open /private/tmp/NflxMultiSubsSafariDerivedData/Build/Products/Debug/NflxMultiS
 | `Parser ready` cues>0，无字幕 | `Renderer received cues`、图片 load error、当前时间/布局/fullscreen。 |
 | 偏好不保存 | `Runtime connected` → `Runtime settings received` → `Page settings applied`；后台 storage read/write error。 |
 
-必要时从 Develop → Web Extension Background Pages 中检查 NflxMultiSubsSafari 后台（具体菜单名称按 Safari 版本），同样只复制带此前缀的错误。
+必要时从 Develop → Web Extension Background Pages 中检查 CueMosaic 后台（具体菜单名称按 Safari 版本），同样只复制带此前缀的错误。
 
 Safari 日志隐藏 URL 字符串，异常只记录类别，避免将原始异常内的签名地址输出。不会记录 cookie、authentication/session token、账号信息、字幕 payload、DRM/license 数据，也不发送远程日志。
 

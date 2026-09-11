@@ -37,11 +37,25 @@ hr {
   padding: 0;
 }
 
+.brand {
+  align-items: center;
+  background: #12182a;
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+  margin: 0 0 6px;
+  padding: 10px 0;
+}
+
+.brand img {
+  border-radius: 7px;
+}
+
 h1 {
-  color: #db3b26;
+  color: #f5f7ff;
   font-weight: bolder;
   font-size: 20px;
-  margin: 16px 0 0 0;
+  margin: 0;
   padding: 0;
 }
 
@@ -61,7 +75,7 @@ section h2 {
 }
 
 a {
-  color: hsl(10, 80%, 38%);
+  color: #087f75;
   font-weight: bold;
   outline: 0;
   transition: color .33s;
@@ -69,7 +83,7 @@ a {
 }
 
 a:hover{
-  color: hsl(10, 80%, 50%);
+  color: #0aa093;
   cursor: pointer;
   text-decoration: underline;
 }
@@ -114,7 +128,7 @@ footer {
 .settings-secondary-lang div.active
 
 {
-  color: hsl(0, 70%, 50%);
+  color: #087f75;
   cursor: pointer;
 }
 
@@ -128,7 +142,7 @@ footer {
 .settings-secondary-lang svg:hover rect,
 .settings-secondary-lang div.active svg rect
 {
-  stroke: hsl(0, 70%, 50%);
+  stroke: #087f75;
 }
 
 .settings-layout svg:hover line,
@@ -136,7 +150,7 @@ footer {
 .settings-secondary-lang svg:hover line,
 .settings-secondary-lang div.active svg line
 {
-  stroke: hsl(0, 80%, 50%);
+  stroke: #087f75;
 }
 
 .font-size {
@@ -167,13 +181,13 @@ footer {
 }
 
 .action:hover{
-  border-color: hsl(0, 70%, 50%);
-  color: hsl(0, 70%, 50%);
+  border-color: #087f75;
+  color: #087f75;
   cursor: pointer;
 }
 .action:active {
-  border-color: hsl(0, 84%, 80%);
-  color: hsl(0, 91%, 86%);
+  border-color: #ffbf69;
+  color: #9a5b00;
 }
 
 .settings-secondary-lang div span {

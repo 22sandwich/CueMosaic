@@ -54,7 +54,7 @@ const configs = browsers.map(browser => {
             from: path.join(kSourceDir, `manifest-${mver}.json`),
             to: "manifest.json",
             transform: (content, path) => Buffer.from(JSON.stringify({
-              short_name: PACKAGE.name,
+              short_name: PACKAGE.displayName || PACKAGE.name,
               description: PACKAGE.description,
               version: PACKAGE.version,
               ...JSON.parse(content.toString('utf-8'))

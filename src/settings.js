@@ -163,16 +163,7 @@ function updateSecondaryLanguage(secondaryLanguage){
 }
 
 
-function renderVersion() {
-  let elem = document.querySelector('#version');
-  if (elem) {
-    elem.textContent = VERSION;
-  }
-}
-
-
 window.addEventListener('load', evt => {
-  renderVersion();
   renderActiveSettings();
   console.log('Settings page loaded');
 

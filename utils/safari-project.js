@@ -5,7 +5,10 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const extension = path.join(root, 'build/safari');
 const output = path.join(root, 'safari-project');
-const appName = 'NflxMultiSubsSafari';
+const appName = 'CueMosaic';
+const hostBundleIdentifier = 'io.22sandwich.cuemosaic';
+const extensionBundleIdentifier = 'io.22sandwich.cuemosaic.extension';
+const appIcon = path.join(root, 'assets/macos/AppIcon.appiconset');
 
 function fail(message) {
   console.error(message);
@@ -28,7 +31,7 @@ if (help.error || /failed to load|runFirstLaunch|license agreements/i.test(helpT
   fail(helpText || 'Unable to run Apple packager help. Complete Xcode first launch.');
 }
 const args = [extension, '--project-location', output, '--app-name', appName,
-  '--bundle-identifier', 'org.local.NflxMultiSubsSafari', '--swift',
+  '--bundle-identifier', hostBundleIdentifier, '--swift',
   '--macos-only', '--no-open', '--no-prompt'];
 for (const flag of args.filter(arg => arg.startsWith('--'))) {
   if (!helpText.includes(flag)) fail(`Installed ${tool} does not document ${flag}. Review xcrun ${tool} --help before adapting the command.`);
@@ -42,10 +45,37 @@ function projects(directory) {
     return entry.isDirectory() ? projects(file) : [];
   });
 }
+
+function finalizeProject(project) {
+  const projectFile = path.join(project, 'project.pbxproj');
+  let contents = fs.readFileSync(projectFile, 'utf8');
+  contents = contents
+    .replaceAll(`${hostBundleIdentifier}.Extension`, extensionBundleIdentifier)
+    .replaceAll('io.22sandwich.CueMosaic.Extension', extensionBundleIdentifier)
+    .replaceAll('io.22sandwich.CueMosaic.extension', extensionBundleIdentifier)
+    .replaceAll('io.22sandwich.CueMosaic', hostBundleIdentifier);
+  fs.writeFileSync(projectFile, contents);
+
+  if (!contents.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${hostBundleIdentifier};`)) {
+    fail(`Generated project is missing host bundle identifier ${hostBundleIdentifier}.`);
+  }
+  if (!contents.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${extensionBundleIdentifier};`)) {
+    fail(`Generated project is missing extension bundle identifier ${extensionBundleIdentifier}.`);
+  }
+
+  const projectRoot = path.dirname(project);
+  const iconCatalog = path.join(projectRoot, appName, 'Assets.xcassets', 'AppIcon.appiconset');
+  if (!fs.existsSync(iconCatalog)) fail(`Generated AppIcon catalog not found: ${iconCatalog}`);
+  fs.rmSync(iconCatalog, { recursive: true });
+  fs.cpSync(appIcon, iconCatalog, { recursive: true });
+  console.log(`Installed CueMosaic AppIcon: ${iconCatalog}`);
+  console.log(`Open in Xcode: ${project}`);
+}
+
 const existing = projects(output);
 if (existing.length) {
-  console.log('Existing project (resources reference build/safari; rebuild in Xcode):');
-  existing.forEach(project => console.log(project));
+  console.log('Finalizing existing generated project (resources reference build/safari):');
+  existing.forEach(finalizeProject);
   process.exit(0);
 }
 
@@ -60,5 +90,6 @@ if (result.error || result.status !== 0) fail('Apple packaging failed; see safar
 if (/warning|not supported/i.test(log)) console.warn('Review every compatibility warning in safari-project/packager.log before testing.');
 const generated = projects(output);
 if (!generated.length) fail('No Xcode project found; inspect the packager output.');
-generated.forEach(project => console.log(`Open in Xcode: ${project}`));
+
+generated.forEach(finalizeProject);
 console.log(`Run the macOS containing app scheme for ${appName}, destination My Mac. See SAFARI.md.`);

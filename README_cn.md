@@ -1,8 +1,8 @@
 <p align="center"><a href="README.md">English</a> · <a href="README_cn.md">中文</a></p>
 
-# NflxMultiSubs
+# CueMosaic
 
-NflxMultiSubs 在 Netflix 播放器中增加第二字幕选择器，可同时显示两条官方字幕。本仓库包含现代 macOS Safari Web Extension 移植，并保留 Chrome 和 Firefox 构建。
+CueMosaic 在 Netflix 播放器中增加第二字幕选择器，可同时显示两条官方字幕。主产品是 macOS Safari Web Extension，并保留 Chrome 和 Firefox 开发构建。
 
 扩展只使用 Netflix 针对当前影片、账号和地区正常提供的字幕轨。不使用机器翻译、外部字幕、代理服务或遥测。字幕 metadata 与文件均由浏览器在本地处理，并直接从 Netflix 官方 URL 获取。
 
@@ -27,7 +27,7 @@ Safari 扩展、设置消息桥、官方字幕发现、自动测试、三端 Web
 
 ```sh
 git clone <repository-url>
-cd NflxMultiSubs
+cd <checkout-directory>
 npm ci
 npm test
 npm run build
@@ -36,6 +36,8 @@ npm run build
 生成结果位于 `build/chrome`、`build/firefox` 和 `build/safari`，这些目录属于构建产物，不提交到 Git。
 
 Safari 打包、Xcode 开发构建、启用方法、验收步骤与诊断方法见 [SAFARI.md](SAFARI.md)。生成的 Xcode 工程属于本地产物；源文件、Safari manifest 和工程生成脚本均保留在仓库中。
+
+原生 targets 与共享 scheme 分别命名为 **CueMosaic** 和 **CueMosaic Extension**。Bundle ID 为 `io.22sandwich.cuemosaic` 与 `io.22sandwich.cuemosaic.extension`。
 
 ## 隐私
 
@@ -51,7 +53,7 @@ Safari 打包、Xcode 开发构建、启用方法、验收步骤与诊断方法�
 
 当前维护者：**22sandwich**。
 
-本项目基于 Dan Chen 和 Gert Mertes 的 [NflxMultiSubs](https://github.com/gmertes/NflxMultiSubs)，完整保留原项目历史、署名和 MIT License。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+CueMosaic 基于 Dan Chen 和 Gert Mertes 的 [NflxMultiSubs](https://github.com/gmertes/NflxMultiSubs)，完整保留原项目历史、署名和 MIT License。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 本项目独立维护，与 Netflix, Inc. 不存在隶属、认可、赞助或合作关系。Netflix 及相关标识归其权利人所有。
 

@@ -1,14 +1,14 @@
-# GitHub release process
+# CueMosaic release process
 
-## Repository relationship
+## Current repository state
 
-The maintainer repository uses `origin`. The original project remains available as the read-only development upstream:
+The maintainer repository has not been created. `origin` must remain absent until the maintainer approves a final repository name and explicitly authorizes creation. The original project is retained as read-only development upstream:
 
 ```text
 upstream  https://github.com/gmertes/NflxMultiSubs.git
 ```
 
-The complete upstream history and MIT License must remain intact. Pushes must target `origin`; never force-push or push derived work to `upstream`.
+Never force-push or push derived work to `upstream`. Keep the complete upstream history, MIT License, and third-party notices intact.
 
 ## Validation
 
@@ -20,31 +20,32 @@ npm test
 npm run build
 ```
 
-This checks the shared source and produces Chrome, Firefox, and Safari WebExtension artifacts. Generated `build/`, `dist/`, `safari-project/`, and Xcode DerivedData directories are not source and must remain untracked.
+This produces Chrome, Firefox, and Safari WebExtension artifacts. Generated `build/`, `dist/`, `safari-project/`, and DerivedData directories remain untracked.
 
-The GitHub Actions workflow performs only `npm ci`, `npm test`, and `npm run build`. It has read-only repository contents permission and contains no browser-store, GitHub Release, App Store, signing, or deployment step.
+Generate and validate the native container with [SAFARI.md](../SAFARI.md). Confirm the `CueMosaic` scheme, the `CueMosaic` and `CueMosaic Extension` targets, both final Bundle IDs, the host AppIcon catalog, signing, and packaged extension resources.
 
-For the native macOS container, generate and validate the Safari project using [SAFARI.md](../SAFARI.md). Review every packager warning, build both app and extension targets, verify signing, and confirm that the packaged extension resources match `build/safari`.
+GitHub Actions performs only `npm ci`, `npm test`, and `npm run build`, with read-only repository permissions. It contains no browser-store, GitHub Release, App Store, signing, or deployment step.
 
 ## Release checklist
 
-1. Confirm the final product name, repository name, icons, bundle identifiers, and version.
-2. Run the automated validation commands above from a clean checkout.
-3. Complete the real Safari acceptance checklist in [SAFARI.md](../SAFARI.md), including dual-track rendering, text/image subtitles, seeking, fullscreen, and episode transitions.
-4. Re-scan tracked files for credentials, cookies, tokens, private keys, certificates, provisioning profiles, local paths, and generated output.
-5. Confirm `origin` is the maintainer repository and `upstream` is `gmertes/NflxMultiSubs` before every push.
-6. Prepare release notes with tested behavior, supported macOS/Safari versions, privacy behavior, and known limitations.
+1. Repeat the CueMosaic trademark and marketplace screen described in [BRANDING.md](BRANDING.md).
+2. Confirm the repository name, release version, support URL, privacy URL, screenshots, and App Store metadata.
+3. Run automated validation from a clean checkout.
+4. Complete the real Safari acceptance checklist in [SAFARI.md](../SAFARI.md), including first-menu readiness, dual-track rendering, text/image subtitles, seeking, fullscreen, and episode transitions.
+5. Review both Bundle IDs and signing/provisioning in the Apple Developer account.
+6. Re-scan tracked files and history for credentials, cookies, tokens, private keys, certificates, provisioning profiles, local paths, and generated output.
+7. Prepare release notes with tested behavior, supported macOS/Safari versions, privacy behavior, attribution, and known limitations.
 
-Never attach Netflix cookies, HAR files, complete playback manifests, signed subtitle URLs, Apple signing credentials, provisioning profiles, or store API keys to commits, build artifacts, issues, or releases.
+Never attach Netflix cookies, HAR files, complete playback manifests, signed subtitle URLs, Apple signing credentials, provisioning profiles, or store API keys to commits, artifacts, issues, or releases.
 
-## Tags and releases
+## Private repository and release UI
 
-Do not create a release tag solely to mark repository setup. Once the Safari acceptance checklist and release metadata are complete, use `v1.0.0-rc1` for the first stable TestFlight candidate. Create `v1.0.0` only after the release candidate is accepted for production.
+While the new repository is private or does not exist, do not display a Source Code or GitHub link in CueMosaic's extension UI, host app UI, Help page, App Store metadata, or other product CTA. The source link can be reconsidered only after an explicit repository-visibility decision.
 
-Keep the repository private through branding, icon, bundle identifier, privacy review, signing, and App Store submission preparation. Changing visibility to public requires an explicit maintainer decision after a final source and history audit.
+Do not create a release tag solely for repository setup. Use `v1.0.0-rc1` only after the Safari acceptance checklist and release metadata are complete, and create `v1.0.0` only after the release candidate is approved for production.
 
 ## Attribution and privacy
 
-This project is maintained by 22sandwich and is based on NflxMultiSubs by Dan Chen and Gert Mertes under the MIT License. It is independently maintained and is not affiliated with, endorsed by, or sponsored by Netflix, Inc.
+CueMosaic is maintained by 22sandwich and is based on NflxMultiSubs by Dan Chen and Gert Mertes under the MIT License. It is independently maintained and is not affiliated with, endorsed by, or sponsored by Netflix, Inc.
 
 The extension uses official subtitle tracks exposed for the current Netflix account and region. It does not provide machine translation, third-party subtitles, telemetry, credential collection, or a subtitle proxy.
