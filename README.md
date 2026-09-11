@@ -1,95 +1,60 @@
-<p align="center"><a href="README.md">English</a>, <a href="README_cn.md">中文</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README_cn.md">中文</a></p>
 
-<img src="docs/icon.png?raw=true" height="48"> NflxMultiSubs
-============================================================
-![Chrome users](https://img.shields.io/chrome-web-store/users/jepfhfjlkgobooomdgpcjikalfpcldmm?label=Chrome%20users)
-![Firefox users](https://img.shields.io/amo/users/nflxmultisubs-2021?label=Firefox%20users)
-[![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.com/donate?business=5GY9A82PFY38W&no_recurring=1&currency_code=EUR)
+# NflxMultiSubs
 
-The best ever Chrome/Firefox extension to unleash bilingual subtitles on Netflix! 
+NflxMultiSubs adds a secondary subtitle selector to the Netflix player so two official subtitle tracks can be displayed at the same time. This repository contains a modern macOS Safari Web Extension port while retaining the Chrome and Firefox builds.
 
-This repository is updated for 2021 with a fix for the Netflix redesign and other bug fixes and improvements.
+The extension uses only subtitle tracks that Netflix makes available for the current title, account, and region. It does not use machine translation, external subtitle providers, proxy services, or telemetry. Subtitle metadata and files are handled locally in the browser and fetched directly from Netflix's official URLs.
 
-[<img src="https://user-images.githubusercontent.com/13658335/138092194-303708fb-9a4e-4e3f-a1dc-74baff1e45c9.png" height="59"/>](https://chrome.google.com/webstore/detail/jepfhfjlkgobooomdgpcjikalfpcldmm)
-[<img src="https://user-images.githubusercontent.com/13658335/138086366-8deee659-16c3-4621-b3f0-eaf4cb6ed9ba.png" height="60"/>](https://addons.mozilla.org/firefox/addon/nflxmultisubs-2021)
-[<img src="https://developer.apple.com/app-store/marketing/guidelines/images/badge-download-on-the-mac-app-store.svg" height="60"/>](https://apps.apple.com/app/nflxmultisubs/id1594059167)
+## Features
 
-#### We are now on the Chrome and Firefox stores under the name NflxMultiSubs 2021 🥳🥳🥳 <br /> An Apple Mac version for Safari with basic functionality is also available. Click on the badge to install.
+- Displays a second official subtitle track alongside Netflix's primary subtitle.
+- Supports available text tracks and image-based tracks used by languages such as Chinese and Japanese.
+- Integrates the secondary language list into the Netflix audio/subtitle menu.
+- Supports Disabled, match Audio language, and Last Used selection modes.
+- Refreshes subtitle metadata around player readiness and menu opening to handle delayed Safari metadata.
+- Keeps the original Chrome and Firefox build targets available.
 
-**If you installed the extension from the zip before, please remove it and reinstall from the store.**
+## Current status
 
-Features
---------
-- Enable secondary subtitles in all languages (incl. image-based subtitles like Japanese, Chinese, Russian, …)
-- Smart selection on secondary subtitles. Choose between 3 subtitle activation modes: disabled; automatically match subtitle language to audio language; or remember the last selected language.
-- Seamless integration with native Netflix player UI -- switch languages in place
-- Adjust playback speed (pressing key `[` and `]`)
-- Open source!!
+The Safari extension, settings bridge, official subtitle discovery, automated tests, WebExtension builds, and native Xcode build have been verified locally. Real Safari has successfully displayed the available official secondary-track language list. Dual-track rendering, seeking, fullscreen, and episode transitions remain release acceptance checks; see [SAFARI.md](SAFARI.md).
 
-Installation
------
-Chrome: https://chrome.google.com/webstore/detail/jepfhfjlkgobooomdgpcjikalfpcldmm </br>
-Firefox: https://addons.mozilla.org/firefox/addon/nflxmultisubs-2021 </br>
+No independently maintained Safari release from this repository is currently published in the App Store.
 
-Safari Mac port maintained by [WingCH](https://github.com/WingCH) (without customisable settings for now): </br> https://apps.apple.com/app/nflxmultisubs/id1594059167
+## Build
 
-See it in Action
-----------------
-![Bilingual Subtitles with zh-cn/en](docs/2021_zh-en.jpg?raw=true)
-![Intergrated in original menu](docs/2021_popup-menu.jpg?raw=true)
-![Settings menu](docs/2021_settings.jpg?raw=true)
+Requires Node.js 20.9 or later and npm.
 
-Build
------
-Requires Node.js >=20.9. Build directories are `build/chrome`, `build/firefox`, and `build/safari`.
-
-For the macOS Safari development port, Xcode packaging and manual Netflix acceptance tests, see [SAFARI.md](SAFARI.md).
-```
-git clone https://github.com/gmertes/NflxMultiSubs.git
+```sh
+git clone <repository-url>
 cd NflxMultiSubs
-npm install
+npm ci
+npm test
 npm run build
 ```
 
-Known Issues
--------------------------
-- Wait for the Netflix home page to finish loading completely before starting a show/movie.
-- Refresh the page if the secondary sub list is empty.
-- This extension could conflict with other Netflix-related extensions (but not [NflxIntroSkip](https://github.com/gmertes/NflxIntroSkip)! :D). If you encounter any problem, try to disable some of them
-- RTL (right-to-left) text-based subtitles are not ready yet
-- This extension and the developers are not affiliated with Netflix, Inc; All rights belong to their owners
+Generated output is written to `build/chrome`, `build/firefox`, and `build/safari`. These directories are build artifacts and are not committed.
 
+For Safari packaging, Xcode development builds, extension enablement, testing, and diagnostics, follow [SAFARI.md](SAFARI.md). The generated Xcode project is local build output; source files, the Safari manifest, and the project generator remain tracked in this repository.
 
-Problems?
----------
-### The secondary subtitles list is empty or subs aren't showing up
-- Subs will show up after a Refresh (F5).
+## Privacy
 
-### Large gap between main subtitle and secondary subtitle
-- This happens only when the controls bar is active -- just wait until the controls hide
+- No analytics or remote logging.
+- No collection of Netflix credentials, cookies, viewing history, or DRM/license data.
+- No third-party subtitle or translation service.
+- Settings remain in browser extension storage.
+- Subtitle requests go directly from the Netflix page to official Netflix subtitle URLs.
 
-### Only available in Chrome/Firefox for desktop?
-- Yup -- mobile devices, smart TVs, Apple TV, Chromecast, … are not supported
+Do not attach HAR files, cookies, complete manifests, or signed subtitle URLs to bug reports. The diagnostic guide in [SAFARI.md](SAFARI.md) lists the limited logs useful for troubleshooting.
 
-### Could I load subtitles from other country?
-- This extension respects Netflix rules, hence we only support all official subtitles available in your country
+## Project relationship
 
-### Feature request: __________ ?
-- This extension does one thing and does it well -- great experience with bilingual subtitles support
-- If you have a request you can open an issue for consideration (please put [Feature Request] in the title)
+Maintained by **22sandwich**.
 
-Donate
-----
-The extension is and will remain free. If you like and want to support my work, donations are welcome.
+Based on [NflxMultiSubs](https://github.com/gmertes/NflxMultiSubs) by Dan Chen and Gert Mertes. The original project history, attribution, and MIT License are retained. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-[![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.com/donate?business=5GY9A82PFY38W&no_recurring=1&currency_code=EUR)
+This project is independently maintained and is not affiliated with, endorsed by, or sponsored by Netflix, Inc. Netflix and related marks belong to their respective owners.
 
-BTC: `bc1qx8duq3526zhc2md724ym70qgd4wgadj5dqfuvr`
+## License
 
-ETH: `0x02635a2ef80887B0AEBa5a8282AeFAEA401DFCf9`
-
-XLM: `GB5Y7TVH7OBI7MFAT26RZ4TCZRDMVNWXLQH3LPTI2RRB22PRHSDR25BH`
-
-License
---------
-MIT. Original by [Dan Chen](https://github.com/dannvix), forked and maintained by [Gert Mertes](https://github.com/gmertes).
+Licensed under the [MIT License](LICENSE). Copyright (c) 2021 Dan Chen, Gert Mertes.

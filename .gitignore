@@ -1,5 +1,20 @@
 *.swp
 .DS_Store
+.env
+.env.*
+!.env.example
+
+# Signing credentials and Apple provisioning material
+*.p12
+*.pfx
+*.cer
+*.crt
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+.signing/
+signing-private/
 
 node_modules/
 build/
@@ -7,5 +22,7 @@ dist/
 .idea/
 safari-project/
 DerivedData/
+*.xcarchive
+*.dSYM/
 xcuserdata/
 *.xcuserstate

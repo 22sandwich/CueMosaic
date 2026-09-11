@@ -2,7 +2,7 @@
 
 这是基于当前 Chrome 3.0.3 共享源码的 macOS Safari Web Extension 开发版。只使用当前 Netflix title/account/地区正常暴露的官方字幕轨，没有翻译服务、外部字幕、第三方服务器、遥测或代理。
 
-**状态：npm install、三浏览器构建、15 项 Node 回归检查、Xcode 原生构建及 ad-hoc 签名校验均已通过。真实 Safari 已确认官方第二字幕语言轨可以出现；首次打开菜单短暂为空，已据此增加 metadata/player/menu readiness 协调，更新版仍需复测首次打开和英文 CC + 简体中文双字幕。** 完整数据流、旧版空列表的候选原因和修改说明见 [分析记录](docs/SAFARI_ANALYSIS.md)。
+**状态：npm install、三浏览器构建、17 项 Node 回归检查、Xcode 原生构建及 ad-hoc 签名校验均已通过。真实 Safari 已确认官方第二字幕语言轨可以出现；首次打开菜单短暂为空，已据此增加 metadata/player/menu readiness 协调，更新版仍需复测首次打开和英文 CC + 简体中文双字幕。** 完整数据流、旧版空列表的候选原因和修改说明见 [分析记录](docs/SAFARI_ANALYSIS.md)。
 
 ## Requirements
 
