@@ -707,7 +707,7 @@ class SubtitleMenu {
       } else {
         item.innerHTML = `<div><div class="${this.style.subdiv}">${sub.lang}</div></div>`;
         item.addEventListener('click', () => {
-          activateSubtitle(id);
+          activateSubtitle(id, 'user');
         });
       }
       listElem.appendChild(item);
@@ -792,9 +792,10 @@ if (document.body) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const activateSubtitle = id => {
+const activateSubtitle = (id, source = 'user') => {
   const sub = gSubtitles[id];
   if (sub) {
+    if (source === 'user') nflxMultiSubsManager.noteManualSubtitleSelection();
     gSubtitles.forEach(sub => sub.deactivate());
     console.log('Selected track', sub.lang, { language: sub.bcp47, type: sub instanceof ImageSubtitle ? 'image' : 'text/off' });
     gRendererLoop && gRendererLoop.setRenderDirty();
@@ -1450,6 +1451,13 @@ class NflxMultiSubsManager {
     if (manifest) this.initializeSubtitleSelection(manifest, 'settings-ready');
   }
 
+  noteManualSubtitleSelection() {
+    const movieId = extractMovieIdFromUrl();
+    if (!movieId) return;
+    this.selectionInitializedMovieId = movieId;
+    console.log('Manual subtitle selection takes precedence', { movieId });
+  }
+
   initializeSubtitleSelection(manifest, reason) {
     if (!this.settingsReady || getPlayableSubtitleCount() === 0 ||
         this.selectionInitializedMovieId === manifest.movieId) return;
@@ -1470,7 +1478,7 @@ class NflxMultiSubsManager {
           const autoSubtitleId = gSubtitles.findIndex(t => t.bcp47 == defaultAudioLanguage);
           if (autoSubtitleId >= 0) {
             console.log(`Subtitle #${autoSubtitleId} auto-enabled to match audio`);
-            activateSubtitle(autoSubtitleId);
+            activateSubtitle(autoSubtitleId, 'automatic');
           } else {
             console.log(defaultAudioLanguage + ' subs not available.');
           }
@@ -1490,7 +1498,7 @@ class NflxMultiSubsManager {
             }
             if (lastSubtitleId >= 0) {
               console.log(`Subtitle #${lastSubtitleId} enabled`);
-              activateSubtitle(lastSubtitleId);
+              activateSubtitle(lastSubtitleId, 'automatic');
             } else {
               console.log(gRenderOptions.secondaryLanguageLastUsed + ' subs not available.');
             }

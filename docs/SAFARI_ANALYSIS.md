@@ -57,7 +57,7 @@
 
 ## 本机最终检查（2026-09-12）
 
-Node 20.20.2 / npm 10.8.2：npm install 成功，npm run build 的 Chrome/Firefox/Safari 全通过，npm run build:safari 通过；加入 readiness race 覆盖后共 15 项 npm test 通过。未增加依赖，lockfile 仅同步 engines。
+Node 20.20.2 / npm 10.8.2：npm install 成功，npm run build 的 Chrome/Firefox/Safari 全通过，npm run build:safari 通过；加入 readiness race 和 settings 时序覆盖后共 17 项 npm test 通过。自动选轨等待后台 settings；Disabled、Last Used 和 settings 到达前的用户手动选轨均保持优先。未增加依赖，lockfile 仅同步 engines。
 
 Xcode 26.6 / 17F113：真实 packager --help 已核对，工程成功生成且没有 manifest compatibility warnings。原生 app 和 extension 构建/本地 ad-hoc 签名成功，codesign deep/strict 验证通过，打包资源与 webpack 输出一致。两条 AppIntents 缺依赖的 metadata skip warning 已确认与本扩展不用 AppIntents 有关。首次签名遇到 Documents 下生成包 FinderInfo 属性问题，改用 /private/tmp 的 DerivedData 后解决，未清除用户源文件属性。
 

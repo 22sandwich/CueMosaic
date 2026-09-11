@@ -26,7 +26,9 @@ function load() {
   vm.runInContext(source + `\n globalThis.api = { SubtitleBase, TextSubtitle, ImageSubtitle, SubtitleFactory, DummySubtitle,
     buildSubtitleList, updateSubtitleList, summarizeSubtitleTracks, getPlayableSubtitleCount,
     ManifestManagerInMemory, SubtitleMenu, RendererLoop, manager: nflxMultiSubsManager,
+    activateSubtitle,
     setSubs: subs => { gSubtitles = subs; }, getSubs: () => gSubtitles,
+    setRenderOptions: options => { gRenderOptions = Object.assign({}, options); },
     setMenu: menu => { gSubtitleMenu = menu; } };`, context);
   return { context, ...context.api, logs };
 }
@@ -113,16 +115,75 @@ test('playable metadata populates the list before the video element is ready', (
   const manifest = {
     movieId: 5,
     textTracks: [textTrack()],
-    audioTracks: [{ language: 'not-matched', isNative: true }],
+    audioTracks: [{ language: 'en', isNative: true }],
     videoTracks: [{ maxWidth: 1920, maxHeight: 1080 }]
   };
   a.manager.updateManifest(manifest);
   assert.equal(a.getPlayableSubtitleCount(), 1);
   assert.equal(a.getSubs()[0].lang, 'English [CC]');
+  assert.equal(a.getSubs()[0].active, false);
   assert.equal(a.manager.readinessRetryTimer, null);
   assert.equal(a.manager.selectionInitializedMovieId, undefined);
   a.manager.settingsDidLoad();
   assert.equal(a.manager.selectionInitializedMovieId, 5);
+  assert.equal(a.getSubs()[0].active, true);
+});
+
+test('Disabled and Last Used settings are applied without a temporary Audio selection', () => {
+  const setup = () => {
+    const a = load();
+    a.context.location.href = 'https://www.netflix.com/watch/5';
+    a.context.location.pathname = '/watch/5';
+    a.manager.busyWaitVideoElement = async () => null;
+    a.manager.updateManifest({
+      movieId: 5,
+      textTracks: [textTrack(), {
+        ...textTrack(), id: 'T:1:0;1;zh-Hans;1;0;', language: 'zh-Hans',
+        languageDescription: 'Chinese', rawTrackType: 'subtitles'
+      }],
+      audioTracks: [{ language: 'en', isNative: true }]
+    });
+    assert.ok(a.getSubs().filter(sub => !(sub instanceof a.DummySubtitle)).every(sub => !sub.active));
+    return a;
+  };
+
+  const disabled = setup();
+  disabled.setRenderOptions({ ...defaults, secondaryLanguageMode: 'disabled' });
+  disabled.manager.settingsDidLoad();
+  assert.ok(disabled.getSubs().filter(sub => !(sub instanceof disabled.DummySubtitle)).every(sub => !sub.active));
+
+  const last = setup();
+  last.setRenderOptions({
+    ...defaults,
+    secondaryLanguageMode: 'last',
+    secondaryLanguageLastUsed: 'zh-Hans',
+    secondaryLanguageLastUsedIsCaption: false
+  });
+  last.manager.settingsDidLoad();
+  assert.equal(last.getSubs().find(sub => sub.bcp47 === 'en').active, false);
+  assert.equal(last.getSubs().find(sub => sub.bcp47 === 'zh-Hans').active, true);
+});
+
+test('manual selection before settings arrive takes precedence over automatic audio selection', () => {
+  const a = load();
+  a.context.location.href = 'https://www.netflix.com/watch/5';
+  a.context.location.pathname = '/watch/5';
+  const manual = new a.TextSubtitle('Chinese', 'zh-Hans', undefined, false);
+  const automatic = new a.TextSubtitle('English', 'en', undefined, false);
+  a.setSubs([manual, automatic, new a.DummySubtitle()]);
+  a.manager.manifestManager.saveManifest({
+    movieId: 5,
+    textTracks: [textTrack()],
+    audioTracks: [{ language: 'en', isNative: true }]
+  });
+
+  a.activateSubtitle(0, 'user');
+  assert.equal(manual.active, true);
+  assert.equal(a.manager.selectionInitializedMovieId, 5);
+
+  a.manager.settingsDidLoad();
+  assert.equal(manual.active, true);
+  assert.equal(automatic.active, false);
 });
 
 test('dehydrated startup metadata schedules one bounded retry and ready update cancels it', () => {
