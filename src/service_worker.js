@@ -1,4 +1,6 @@
 const kDefaultSettings = require('./default-settings');
+const console = require('./console');
+console.log('Background initialized');
 
 // return true if valid; otherwise return false
 function validateSettings(settings) {
@@ -9,6 +11,11 @@ function validateSettings(settings) {
 const loadSettings = async () => {
   return new Promise((resolve, reject) => {
     chrome.storage.local.get(['settings'], function (result) {
+      if (chrome.runtime.lastError) {
+        console.error('Storage read failed');
+        resolve({ ...kDefaultSettings });
+        return;
+      }
       console.log('Loaded: settings=', result.settings);
       if (result.settings && validateSettings(result.settings)) {
         resolve(result.settings)
@@ -28,6 +35,10 @@ function saveSettings(settings) {
   settings.secondaryImageOpacity = 1
   settings.secondaryTextOpacity = 1
   chrome.storage.local.set({ settings: settings }, () => {
+    if (chrome.runtime.lastError) {
+      console.error('Storage write failed');
+      return;
+    }
     console.log('Settings: saved into local storage', settings);
   });
 }
@@ -94,15 +105,21 @@ function desaturateActionIconForTab(tabId) {
 // connected from target website (our injected agent)
 async function handleExternalConnection(port) {
   const tabId = port.sender && port.sender.tab && port.sender.tab.id;
-  if (!tabId) return;
+  if (tabId === undefined) return;
 
   gExtPorts[tabId] = port;
   console.log(`Connected: ${tabId} (tab)`);
 
-  var gSettings = await loadSettings();
-  port.postMessage({ settings: gSettings });
+  let disconnected = false;
+  let gSettings;
+  const ready = loadSettings().then(settings => {
+    gSettings = settings;
+    if (!disconnected) port.postMessage({ settings });
+  });
 
-  port.onMessage.addListener(msg => {
+  port.onMessage.addListener(async msg => {
+    await ready;
+    if (disconnected) return;
     if (msg.settings) {
       console.log('Received from injected agent: settings=', msg.settings);
       let settings = Object.assign({}, gSettings);
@@ -131,7 +148,8 @@ async function handleExternalConnection(port) {
   });
 
   port.onDisconnect.addListener(() => {
-    delete gExtPorts[tabId];
+    disconnected = true;
+    if (gExtPorts[tabId] === port) delete gExtPorts[tabId];
     console.log(`Disconnected: ${tabId} (tab)`);
   });
 }
@@ -176,7 +194,7 @@ async function handleInternalConnection(port) {
 }
 
 // handle connections from target website and our pop-up
-if (BROWSER !== 'firefox') {
+if (BROWSER === 'chrome') {
   chrome.runtime.onConnectExternal.addListener(
     port => handleExternalConnection(port));
 
@@ -184,7 +202,7 @@ if (BROWSER !== 'firefox') {
     port => handleInternalConnection(port));
 }
 else {
-  // Firefox: either from website (injected agent) or pop-up are all "internal"
+  // Safari/Firefox: content-script bridge and popup are both internal.
   chrome.runtime.onConnect.addListener(port => {
     if (port.sender && port.sender.tab) {
       handleExternalConnection(port);

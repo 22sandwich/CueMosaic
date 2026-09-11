@@ -5,3 +5,7 @@ node_modules/
 build/
 dist/
 .idea/
+safari-project/
+DerivedData/
+xcuserdata/
+*.xcuserstate

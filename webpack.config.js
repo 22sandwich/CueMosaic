@@ -28,6 +28,7 @@ const configs = browsers.map(browser => {
   const mver = manifests[browser];
   const buildDir = path.join(kBuildDir, browser);
   return {
+    name: browser,
     mode: mode,
 
     optimization: {

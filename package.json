@@ -7,8 +7,15 @@
   "private": true,
   "scripts": {
     "build": "node utils/build.js",
+    "build:safari": "node utils/build.js safari",
+    "build:safari:debug": "cross-env DISABLE_MINI=1 node utils/build.js safari",
+    "safari:project": "node utils/safari-project.js",
+    "test": "node --test tests/*.test.js",
     "build-debug": "cross-env DISABLE_MINI=1 node utils/build.js",
     "pack": "node utils/pack.js"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   },
   "devDependencies": {
     "clean-webpack-plugin": "^4.0.0",

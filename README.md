@@ -41,7 +41,9 @@ See it in Action
 
 Build
 -----
-Requires Node.js. Build directories are `build/chrome` and `build/firefox`.
+Requires Node.js >=20.9. Build directories are `build/chrome`, `build/firefox`, and `build/safari`.
+
+For the macOS Safari development port, Xcode packaging and manual Netflix acceptance tests, see [SAFARI.md](SAFARI.md).
 ```
 git clone https://github.com/gmertes/NflxMultiSubs.git
 cd NflxMultiSubs

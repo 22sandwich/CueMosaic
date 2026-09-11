@@ -2,6 +2,7 @@ const console = require('./console');
 const JSZip = require('jszip');
 const kDefaultSettings = require('./default-settings');
 const PlaybackRateController = require('./playback-rate-controller');
+console.log('Page agent initialized', document.readyState);
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -12,13 +13,18 @@ const hookJsonParseAndAddCallback = function (_window) {
   _window.JSON.parse = (...args) => {
     const result = _parse.call(JSON, ...args);
     if (result && result.result && result.result.movieId) {
-      const movieId = result.result.movieId;
-      window.__NflxMultiSubs.updateManifest(result.result);
+      // A subtitle failure must never throw into Netflix's own JSON parsing.
+      try {
+        window.__NflxMultiSubs.updateManifest(result.result);
+      } catch (err) {
+        console.error('Manifest callback failed', err);
+      }
     }
     return result;
   };
 };
 hookJsonParseAndAddCallback(window);
+console.log('Manifest JSON hook installed');
 
 
 // hook `history.pushState()` as there is not "pushstate" event in DOM API
@@ -27,9 +33,12 @@ hookJsonParseAndAddCallback(window);
 (() => {
   function processStateChange() {
     const movieIdInUrl = extractMovieIdFromUrl();
-    if (!movieIdInUrl) return;
+    if (!movieIdInUrl) {
+      nflxMultiSubsManager.clearReadinessRetry();
+      return;
+    }
     console.log(`Movie changed, movieId: ${movieIdInUrl}`);
-    nflxMultiSubsManager.activateManifest(movieIdInUrl);
+    nflxMultiSubsManager.refreshCurrentManifest('navigation', true);
   }
 
   history.pushState = (f => function pushState(state, ...args) {
@@ -47,6 +56,7 @@ hookJsonParseAndAddCallback(window);
 
     processStateChange()
   })(history.replaceState);
+  window.addEventListener('popstate', processStateChange);
 })();
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -58,17 +68,12 @@ let gMsgPort, gRendererLoop;
 let gVideoRatio = 1080 / 1920;
 let gRenderOptions = Object.assign({}, kDefaultSettings);
 let gSecondaryOffset = 0; // used to move secondary subs if primary subs overflow the screen edge
-const extensionId = document.currentScript.id;
+const extensionId = document.currentScript && document.currentScript.id;
 
 function getMsgPort() {
   if (gMsgPort) return gMsgPort;
 
-  if (BROWSER !== 'safari') {
-    gMsgPort = chrome.runtime.connect(extensionId);
-  }
-  else {
-    gMsgPort = browser.runtime.connect(extensionId);
-  }
+  gMsgPort = chrome.runtime.connect(extensionId);
   console.log(`Linked: ${extensionId}`);
 
   gMsgPort.onMessage.addListener(msg => {
@@ -76,6 +81,7 @@ function getMsgPort() {
     gRenderOptions = Object.assign({}, msg.settings);
     gRendererLoop && gRendererLoop.setRenderDirty();
     console.log("Updated settings: ", gRenderOptions);
+    nflxMultiSubsManager.settingsDidLoad();
   });
 
   // This is a workaround for manifest v3.
@@ -90,7 +96,7 @@ function getMsgPort() {
 }
 
 // connect with background script immediately to capture settings
-if (BROWSER !== 'firefox') {
+if (BROWSER === 'chrome') {
   try {
     getMsgPort();
   } catch (err) {
@@ -98,19 +104,22 @@ if (BROWSER !== 'firefox') {
   }
 }
 
-// Firefox: this injected agent cannot talk to extension directly, thus the
+// Safari/Firefox: this injected agent does not talk to extension directly, thus the
 // connection (for applying settings) is relayed by our content script through
 // window.postMessage().
 
-if (BROWSER === 'firefox') {
+if (BROWSER !== 'chrome') {
   window.addEventListener(
     'message',
     evt => {
-      if (!evt.data || evt.data.namespace !== 'nflxmultisubs') return;
+      if (evt.source !== window || evt.origin !== location.origin ||
+          !evt.data || evt.data.namespace !== 'nflxmultisubs') return;
 
       if (evt.data.action === 'apply-settings' && evt.data.settings) {
         gRenderOptions = Object.assign({}, evt.data.settings);
         gRendererLoop && gRendererLoop.setRenderDirty();
+        console.log('Page settings applied');
+        nflxMultiSubsManager.settingsDidLoad();
       }
     },
     false
@@ -120,7 +129,7 @@ if (BROWSER === 'firefox') {
     window.postMessage({
       namespace: 'nflxmultisubs',
       action: 'connect'
-    }, '*');
+    }, location.origin);
   } catch (err) {
     console.warn('Error: cannot talk to background,', err);
   }
@@ -143,22 +152,28 @@ class SubtitleBase {
   }
 
   activate(options) {
-    return new Promise((resolve, reject) => {
-      this.active = true;
-      if (this.state === 'GENESIS') {
-        this.state = 'LOADING';
-        console.log(`Subtitle "${this.lang}" downloading`);
-        this._download().then(() => {
-          this.state = 'READY';
-          console.log(`Subtitle "${this.lang}" loaded`);
-          resolve(this);
-        });
-      }
+    this.active = true;
+    this.lastRenderedIds = undefined;
+    if (this.state === 'READY') return Promise.resolve(this);
+    if (this.state === 'LOADING') return this.loading;
+    this.state = 'LOADING';
+    console.log('Subtitle loading', this.lang, { sources: this.urls?.length || 0 });
+    this.loading = this._download().then(() => {
+      this.state = 'READY';
+      console.log('Parser ready', this.lang, { type: this instanceof ImageSubtitle ? 'image' : 'text', cues: this.lines?.length || 0 });
+      return this;
+    }).catch(err => {
+      this.state = 'GENESIS';
+      this.active = false;
+      console.error('Subtitle loading/parser failed; select again to retry', this.lang, err);
+      throw err;
     });
+    return this.loading;
   }
 
   deactivate() {
     this.active = false;
+    this.lastRenderedIds = undefined;
   }
 
   render(seconds, options, forced) {
@@ -173,6 +188,10 @@ class SubtitleBase {
 
     if (this.lastRenderedIds === ids && !forced) return null;
     this.lastRenderedIds = ids;
+    if (BROWSER === 'safari' && lines.length && !this.didLogCues) {
+      this.didLogCues = true;
+      console.log('Renderer received cues', this.lang, { activeCues: lines.length });
+    }
     return this._render(lines, options);
   }
 
@@ -186,6 +205,30 @@ class SubtitleBase {
 
   _download() {
     if (!this.urls) return Promise.resolve();
+
+    if (BROWSER === 'safari') {
+      // HEAD is only a latency probe, not required to read an official subtitle.
+      // Try the manifest's candidates with GET; surface CORS/HTTP failures without
+      // logging signed URLs. No privileged proxy or credentials changes.
+      return (async () => {
+        for (let index = 0; index < this.urls.length; index++) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 20000);
+          try {
+            const response = await fetch(this.urls[index], { signal: controller.signal });
+            if (!response.ok) throw new Error(`Subtitle HTTP ${response.status}`);
+            await this._extract(Promise.resolve(response));
+            console.log('Subtitle download complete', this.lang, { candidate: index + 1 });
+            return;
+          } catch (err) {
+            console.warn('Subtitle candidate failed (network/CORS/HTTP/parser)', this.lang, { candidate: index + 1 }, err);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        throw new Error('All subtitle candidates failed');
+      })();
+    }
 
     console.debug('Selecting fastest server, candidates: ',
       this.urls.map(u => u.substr(0, 24)));
@@ -238,11 +281,11 @@ class TextSubtitle extends SubtitleBase {
   }
 
   _extract(fetchPromise) {
-    return new Promise((resolve, reject) => {
-      fetchPromise
+    return fetchPromise
         .then(r => r.text())
         .then(xmlText => {
           const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+          if (xml.querySelector('parsererror')) throw new Error('Invalid subtitle XML');
 
           const LINE_SELECTOR = 'tt > body > div > p';
           const lines = [].map.call(
@@ -260,7 +303,7 @@ class TextSubtitle extends SubtitleBase {
               };
               extractTextRecur(line);
 
-              // convert microseconds to seconds
+              // DFXP ticks are 100 nanoseconds (10,000,000 ticks per second).
               const begin = parseInt(line.getAttribute('begin')) / 10000000;
               const end = parseInt(line.getAttribute('end')) / 10000000;
               return { id, begin, end, text };
@@ -268,9 +311,7 @@ class TextSubtitle extends SubtitleBase {
           );
 
           this.lines = lines;
-          resolve();
         });
-    });
   }
 
   _render(lines, options) {
@@ -324,14 +365,14 @@ class ImageSubtitle extends SubtitleBase {
   }
 
   _extract(fetchPromise) {
-    return new Promise((resolve, reject) => {
-      const unzipP = fetchPromise.then(r => r.blob()).then(zipBlob => new JSZip().loadAsync(zipBlob));
-      unzipP.then(zip => {
-        zip
+    const unzipP = fetchPromise.then(r => r.arrayBuffer()).then(bytes => new JSZip().loadAsync(bytes));
+    return unzipP.then(zip => {
+        return zip
           .file('manifest_ttml2.xml')
           .async('string')
           .then(xmlText => {
             const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+            if (xml.querySelector('parsererror')) throw new Error('Invalid subtitle XML');
 
             // dealing with `ns2:extent`, `ns3:extent`, ...
             const _getAttributeAnyNS = (domNode, attrName) => {
@@ -392,10 +433,8 @@ class ImageSubtitle extends SubtitleBase {
 
             this.lines = lines;
             this.zip = zip;
-            resolve();
           });
       });
-    });
   }
 
   _render(lines, options) {
@@ -408,25 +447,37 @@ class ImageSubtitle extends SubtitleBase {
         'http://www.w3.org/2000/svg',
         'image'
       );
+      let disposed = false, objectURL;
+      const releaseURL = () => {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        objectURL = undefined;
+      };
+      img.releaseSubtitleImage = () => { disposed = true; releaseURL(); };
+      img.addEventListener('load', releaseURL, { once: true });
+      img.addEventListener('error', () => {
+        releaseURL();
+        console.error('Subtitle image load failed', this.lang);
+      }, { once: true });
       this.zip
         .file(line.imageName)
         .async('blob')
         .then(blob => {
+          if (disposed) return;
           const { left, top, width, height } = line;
           const [newWidth, newHeight] = [width * scale, height * scale];
           const newLeft = left + 0.5 * (width - newWidth);
           const newTop = top <= centerLine ? upperBaseline + gSecondaryOffset : lowerBaseline;
 
-          const src = URL.createObjectURL(blob);
-          img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', src);
+          objectURL = URL.createObjectURL(blob);
+          img.setAttributeNS('http://www.w3.org/1999/xlink', 'href', objectURL);
           img.setAttributeNS(null, 'width', newWidth);
           img.setAttributeNS(null, 'height', newHeight);
           img.setAttributeNS(null, 'x', newLeft);
           img.setAttributeNS(null, 'y', newTop);
           img.setAttributeNS(null, 'opacity', options.secondaryImageOpacity);
-          img.addEventListener('load', () => {
-            URL.revokeObjectURL(src);
-          });
+        }).catch(err => {
+          releaseURL();
+          console.error('Subtitle image extraction failed', this.lang, err);
         });
       return img;
     });
@@ -443,13 +494,14 @@ const getTrackId = track => (track.id !== undefined ? track.id : track.new_track
 class SubtitleFactory {
   // track: manifest.textTracks[...]
   static build(track) {
+    if (!track) return null;
     const isImageBased = Object.values(getDownloadables(track)).some(d => d.isImage);
     const isCaption = track.rawTrackType === 'closedcaptions';
     const lang = track.languageDescription + (isCaption ? ' [CC]' : '');
     const bcp47 = track.language;
 
     if (!track.hydrated) {
-      return new DehydratedSubtitle(lang, bcp47);
+      return new DehydratedSubtitle(lang, bcp47, undefined, isCaption);
     }
     if (isImageBased) {
       return this._buildImageBased(track, lang, bcp47, isCaption);
@@ -485,7 +537,7 @@ class SubtitleFactory {
   }
 
   static _buildImageBased(track, lang, bcp47, isCaption) {
-    const downloadables = getDownloadables(track);
+    const downloadables = Object.values(getDownloadables(track)).filter(d => d.isImage);
     const maxHeight = Math.max(...Object.values(downloadables).map(d => {
       if (d.height)
         return d.height;
@@ -493,12 +545,14 @@ class SubtitleFactory {
         return -1;
     }));
     const d = Object.values(downloadables).find(d => d.height === maxHeight);
+    if (!d) return null;
     let urls;
     if (d.downloadUrls) {
       urls = Object.values(d.downloadUrls);
     } else {
-      urls = d.urls.map(t => t.url);
+      urls = (d.urls || []).map(t => t.url);
     }
+    if (!urls.length) return null;
     return new ImageSubtitle(lang, bcp47, urls, isCaption);
   }
 
@@ -513,8 +567,9 @@ class SubtitleFactory {
     if (d.downloadUrls) {
       urls = Object.values(d.downloadUrls);
     } else {
-      urls = d.urls.map(t => t.url);
+      urls = (d.urls || []).map(t => t.url);
     }
+    if (!urls.length) return null;
     return new TextSubtitle(lang, bcp47, urls, isCaption);
   }
 }
@@ -527,20 +582,57 @@ const buildSubtitleList = textTracks => {
   // sorted by language in alphabetical order (to align with official UI)
   const subs = textTracks
     .filter(t => !SubtitleFactory.isNoneTrack(t))
-    .map(t => SubtitleFactory.build(t))
+    .map(t => {
+      try { return SubtitleFactory.build(t); }
+      catch (err) {
+        console.error('Track construction failed', t.language, err);
+        return null;
+      }
+    })
     .filter(t => t !== null);
+  console.log('Secondary candidates built', { metadata: textTracks.length, playable: subs.filter(s => !(s instanceof DehydratedSubtitle)).length, dehydrated: subs.filter(s => s instanceof DehydratedSubtitle).length });
   return subs.concat(dummy);
 };
 
+const summarizeSubtitleTracks = textTracks => {
+  const summary = { metadata: textTracks.length, playable: 0, dehydrated: 0, unsupported: 0 };
+  textTracks.forEach(track => {
+    if (SubtitleFactory.isNoneTrack(track)) return;
+    if (!track.hydrated) {
+      summary.dehydrated += 1;
+      return;
+    }
+    try {
+      if (SubtitleFactory.build(track)) summary.playable += 1;
+      else summary.unsupported += 1;
+    } catch (err) {
+      summary.unsupported += 1;
+    }
+  });
+  return summary;
+};
+
+const getPlayableSubtitleCount = () => gSubtitles.filter(
+  sub => !(sub instanceof DehydratedSubtitle) && !(sub instanceof DummySubtitle)
+).length;
+
 // textTracks: manifest.textTracks
-const updateSubtitleList = (textTracks, textTrackId) => {
-  const track = textTracks.find(t => getTrackId(t) == textTrackId),
-    sub = SubtitleFactory.build(track),
-    index = gSubtitles.findIndex(s => s.lang == sub.lang);
-  if (gSubtitles[index] instanceof DehydratedSubtitle && sub !== null) {
-    gSubtitles[index] = sub;
-    gSubtitleMenu && gSubtitleMenu.render();
+const updateSubtitleList = textTracks => {
+  // A manifest refresh may hydrate more than the recommended primary track.
+  // Refresh those candidates without discarding the active secondary track.
+  for (const track of textTracks) {
+    if (SubtitleFactory.isNoneTrack(track)) continue;
+    const lang = track.languageDescription + (track.rawTrackType === 'closedcaptions' ? ' [CC]' : '');
+    const index = gSubtitles.findIndex(s => s.lang === lang);
+    if (index >= 0 && !(gSubtitles[index] instanceof DehydratedSubtitle)) continue;
+    try {
+      const sub = SubtitleFactory.build(track);
+      if (!sub || sub instanceof DehydratedSubtitle) continue;
+      if (index >= 0) gSubtitles[index] = sub;
+      else gSubtitles.splice(Math.max(0, gSubtitles.length - 1), 0, sub);
+    } catch (err) { console.error('Track hydration failed', track.language, err); }
   }
+  gSubtitleMenu && gSubtitleMenu.render();
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -549,10 +641,20 @@ const SUBTITLE_LIST_CLASSNAME = 'nflxmultisubs-subtitle-list';
 const SUB_MENU_SELECTOR = 'selector-audio-subtitle';
 class SubtitleMenu {
   constructor(node) {
-    this.style = this.extractStyle(node)
+    this.style = this.extractStyle(node);
     this.elem = document.createElement('div');
-    this.elem.classList.add(this.style.maindiv, 'structural', 'track-list-subtitles');
-    this.elem.classList.add(SUBTITLE_LIST_CLASSNAME);
+    this.applyContainerStyle();
+  }
+
+  applyContainerStyle() {
+    this.elem.className = '';
+    if (this.style.maindiv) this.elem.classList.add(this.style.maindiv);
+    this.elem.classList.add('structural', 'track-list-subtitles', SUBTITLE_LIST_CLASSNAME);
+  }
+
+  refreshStyle(node) {
+    this.style = this.extractStyle(node);
+    this.applyContainerStyle();
   }
 
   extractStyle(node) {
@@ -574,6 +676,8 @@ class SubtitleMenu {
   }
 
   render() {
+    const playableCount = getPlayableSubtitleCount();
+    console.log('Language list rendered', { languages: playableCount });
     const checkIcon = `<svg viewBox="0 0 24 24" class="${this.style.selected}"><path fill="currentColor" d="M3.707 12.293l-1.414 1.414L8 19.414 21.707 5.707l-1.414-1.414L8 16.586z"></path></svg>`;
 
     const loadingIcon = `<svg class="${this.style.selected}" focusable="false" viewBox="0 -5 50 55">
@@ -585,10 +689,17 @@ class SubtitleMenu {
     this.elem.innerHTML = `<h3 class="${this.style.h3}">Secondary Subtitles</h3>`;
 
     const listElem = document.createElement('ul');
+    if (playableCount === 0) {
+      const loadingItem = document.createElement('li');
+      if (this.style.li) loadingItem.classList.add(this.style.li);
+      loadingItem.setAttribute('aria-disabled', 'true');
+      loadingItem.innerHTML = `<div><div class="${this.style.subdiv || ''}">Loading subtitles…</div></div>`;
+      listElem.appendChild(loadingItem);
+    }
     gSubtitles.forEach((sub, id) => {
       if (sub instanceof DehydratedSubtitle) return;
       let item = document.createElement('li');
-      item.classList.add(this.style.li);
+      if (this.style.li) item.classList.add(this.style.li);
       if (sub.active) {
         const icon = sub.state === 'LOADING' ? loadingIcon : checkIcon;
         item.classList.add('selected');
@@ -599,9 +710,9 @@ class SubtitleMenu {
           activateSubtitle(id);
         });
       }
-      listElem.classList.add(this.style.ul);
       listElem.appendChild(item);
     });
+    if (this.style.ul) listElem.classList.add(this.style.ul);
     const listWrapper = document.createElement('div');
     listWrapper.style.overflowY = 'auto';
     listWrapper.style.overflowX = 'hidden';
@@ -619,22 +730,37 @@ const isPopupMenuElement = node => {
   );
 };
 
+const findVideoElement = node => {
+  if (node.nodeType !== Node.ELEMENT_NODE) return null;
+  const video = node.matches?.('video') ? node : node.querySelector?.('video');
+  return video?.closest?.('#appMountPoint') ? video : null;
+};
+
 // FIXME: can we disconnect this observer once our menu is injected ?
 // we still don't know whether Netflix would re-build the pop-up menu after
 // switching to next episodes
 const bodyObserver = new MutationObserver(mutations => {
   mutations.forEach(mutation => {
     mutation.addedNodes.forEach(node => {
+      const video = findVideoElement(node);
+      if (video) {
+        setTimeout(() => nflxMultiSubsManager.observePlayerReadiness(video), 0);
+      }
       if (isPopupMenuElement(node)) {
         // popup menu attached
         if (!node.getElementsByClassName(SUBTITLE_LIST_CLASSNAME).length) {
           if (!gSubtitleMenu) {
             gSubtitleMenu = new SubtitleMenu(node);
-            gSubtitleMenu.render();
+          } else {
+            gSubtitleMenu.refreshStyle(node);
           }
+          gSubtitleMenu.render();
           node.style.left = "auto";
           node.style.right = "10px";
           node.querySelector(`div[data-uia=${SUB_MENU_SELECTOR}]`).appendChild(gSubtitleMenu.elem);
+          // Opening the menu is a reliable user-visible readiness checkpoint.
+          // Refresh cached metadata immediately and restart bounded retries if needed.
+          setTimeout(() => nflxMultiSubsManager.refreshCurrentManifest('menu-open', true), 0);
         }
       }
     });
@@ -654,24 +780,30 @@ const observerOptions = {
 // At document_start, document.body may not exist yet; wait for it.
 if (document.body) {
   bodyObserver.observe(document.body, observerOptions);
+  const video = document.querySelector('#appMountPoint video');
+  if (video) setTimeout(() => nflxMultiSubsManager.observePlayerReadiness(video), 0);
 } else {
   document.addEventListener('DOMContentLoaded', () => {
     bodyObserver.observe(document.body, observerOptions);
+    const video = document.querySelector('#appMountPoint video');
+    if (video) nflxMultiSubsManager.observePlayerReadiness(video);
   });
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
-activateSubtitle = id => {
+const activateSubtitle = id => {
   const sub = gSubtitles[id];
   if (sub) {
     gSubtitles.forEach(sub => sub.deactivate());
-    sub.activate().then(() => { gSubtitleMenu && gSubtitleMenu.render(); });
+    console.log('Selected track', sub.lang, { language: sub.bcp47, type: sub instanceof ImageSubtitle ? 'image' : 'text/off' });
+    gRendererLoop && gRendererLoop.setRenderDirty();
+    sub.activate().catch(() => {}).finally(() => { gSubtitleMenu && gSubtitleMenu.render(); });
 
     gRenderOptions.secondaryLanguageLastUsed = sub.bcp47;
     gRenderOptions.secondaryLanguageLastUsedIsCaption = sub.isCaption;
 
-    if (BROWSER !== 'firefox') {
+    if (BROWSER === 'chrome') {
       try {
         getMsgPort().postMessage({ settings: gRenderOptions });
       } catch (err) {
@@ -684,7 +816,7 @@ activateSubtitle = id => {
           namespace: 'nflxmultisubs',
           action: 'update-settings',
           settings: gRenderOptions
-        }, '*');
+        }, location.origin);
       } catch (err) {
         console.warn('Error: cannot talk to background,', err);
       }
@@ -854,7 +986,7 @@ class PrimaryTextTransformer {
     const textSpan = Array.from(container.querySelectorAll('span'));
     if (!textSpan) return;
 
-    const fontSize = parseInt(textSpan.find(t => t.style.fontSize).style.fontSize);
+    const fontSize = parseInt(textSpan.find(t => t.style.fontSize)?.style.fontSize);
     if (!fontSize) return;
 
     const options = gRenderOptions;
@@ -915,9 +1047,10 @@ class RendererLoop {
   }
 
   start() {
+    if (this.isRunning) return;
     this.isRunning = true;
-    window.requestAnimationFrame(this.loop.bind(this));
-    if (BROWSER !== 'firefox') {
+    this.frame = window.requestAnimationFrame(this.loop.bind(this));
+    if (BROWSER === 'chrome') {
       try {
         getMsgPort().postMessage({ startPlayback: 1 });
       } catch (err) {
@@ -929,7 +1062,7 @@ class RendererLoop {
         window.postMessage({
           namespace: 'nflxmultisubs',
           action: 'startPlayback'
-        }, '*');
+        }, location.origin);
       } catch (err) {
         console.warn('Error: cannot talk to background,', err);
       }
@@ -938,8 +1071,11 @@ class RendererLoop {
 
   stop() {
     this.isRunning = false;
+    window.cancelAnimationFrame(this.frame);
     this._clearSecondarySubtitles();
-    if (BROWSER !== 'firefox') {
+    this.subtitleWrapperElem?.remove();
+    this.subtitleWrapperElem = this.subSvg = undefined;
+    if (BROWSER === 'chrome') {
       try {
         getMsgPort().postMessage({ stopPlayback: 1 });
       }
@@ -952,7 +1088,7 @@ class RendererLoop {
         window.postMessage({
           namespace: 'nflxmultisubs',
           action: 'stopPlayback'
-        }, '*');
+        }, location.origin);
       } catch (err) {
         console.warn('Error: cannot talk to background,', err);
       }
@@ -960,9 +1096,10 @@ class RendererLoop {
   }
 
   loop() {
+    if (!this.isRunning) return;
     try {
       this._loop();
-      this.isRunning && window.requestAnimationFrame(this.loop.bind(this));
+      if (this.isRunning) this.frame = window.requestAnimationFrame(this.loop.bind(this));
     }
     catch (err) {
       console.error('Fatal: ', err);
@@ -979,12 +1116,17 @@ class RendererLoop {
       return;
     }
 
-    if (currentVideoElem && this.videoElem.src !== currentVideoElem.src) {
+    if (currentVideoElem && (this.videoElem !== currentVideoElem || this.videoElem.src !== currentVideoElem.src)) {
       // TODO: do we still need to check for this?
       // some video change episodes by update video src
       // force terminate renderer loop if src changed
       this.stop();
       window.__NflxMultiSubs.rendererLoopDestroy();
+      return;
+    }
+    if (!currentVideoElem) {
+      this._clearSecondarySubtitles();
+      this.setRenderDirty();
       return;
     }
 
@@ -1039,10 +1181,13 @@ class RendererLoop {
 
   // @returns {boolean} Successed?
   _appendSubtitleWrapper() {
-    if (!this.subtitleWrapperElem || !this.subtitleWrapperElem.parentNode) {
+    if (!this.subtitleWrapperElem || !this.subtitleWrapperElem.isConnected) {
       const playerContainerElem = document.querySelector('div[data-uia="video-canvas"]');
       if (!playerContainerElem) return false;
+      this._clearSecondarySubtitles();
       this.subtitleWrapperElem = buildSecondarySubtitleElement(gRenderOptions);
+      this.subSvg = undefined;
+      this.setRenderDirty();
       playerContainerElem.appendChild(this.subtitleWrapperElem);
     }
     return true;
@@ -1070,9 +1215,9 @@ class RendererLoop {
   }
 
   _clearSecondarySubtitles() {
-    if (!this.subSvg || !this.subSvg.parentNode) return;
-    [].forEach.call(this.subSvg.querySelectorAll('*'), elem =>
-      elem.parentNode.removeChild(elem));
+    if (!this.subSvg) return;
+    this.subSvg.querySelectorAll('image').forEach(elem => elem.releaseSubtitleImage?.());
+    this.subSvg.replaceChildren();
   }
 
   _renderSecondarySubtitles() {
@@ -1082,6 +1227,7 @@ class RendererLoop {
     const seconds = this.videoElem.currentTime;
     const sub = gSubtitles.find(sub => sub.active);
     if (!sub) {
+      this._clearSecondarySubtitles();
       return;
     }
 
@@ -1116,6 +1262,13 @@ window.addEventListener('resize', evt => {
     `${window.innerWidth}x${window.innerHeight} (${evt.timeStamp})`
   );
 });
+document.addEventListener('fullscreenchange', () => {
+  console.log('Fullscreen changed');
+  gRendererLoop && gRendererLoop.setRenderDirty();
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  gRendererLoop && gRendererLoop.setRenderDirty();
+});
 
 
 // -----------------------------------------------------------------------------
@@ -1126,6 +1279,12 @@ class ManifestManagerBase {
   saveManifest(manifest) { }
 }
 
+const manifestSubtitleScore = manifest => {
+  const tracks = manifest && (manifest.textTracks || manifest.timedtexttracks);
+  if (!Array.isArray(tracks)) return -1;
+  const summary = summarizeSubtitleTracks(tracks);
+  return summary.playable * 100000 + summary.dehydrated * 100 + summary.metadata;
+};
 
 class ManifestManagerInMemory extends ManifestManagerBase {
   constructor(...args) {
@@ -1142,7 +1301,19 @@ class ManifestManagerInMemory extends ManifestManagerBase {
   }
 
   saveManifest(manifest) {
+    const previous = this.manifests[manifest.movieId];
+    const previousScore = manifestSubtitleScore(previous);
+    const nextScore = manifestSubtitleScore(manifest);
+    // Netflix can emit partial manifests around player startup. Do not let a
+    // less-ready copy erase official URLs already observed for the same title.
+    if (previous && nextScore < previousScore) {
+      console.log('Retained richer subtitle manifest', {
+        movieId: manifest.movieId, previousScore, nextScore
+      });
+      return previous;
+    }
     this.manifests[manifest.movieId] = manifest;
+    return manifest;
   }
 }
 
@@ -1201,32 +1372,223 @@ class NflxMultiSubsManager {
     this.playerVersion = undefined;
     this.busyWaitTimeout = 100000; // ms
     this.manifestManager = new ManifestManagerInMemory();
+    this.readinessRetryDelays = [250, 500, 1000, 2000, 4000, 8000, 10000];
+    this.readinessRetryAttempt = 0;
+    this.readinessRetryTimer = null;
+    this.readinessRetryMovieId = null;
+    this.settingsReady = false;
     console.log(`Version: ${this.version}`)
   }
 
-  busyWaitVideoElement() {
-    // Never reject
-    return new Promise((resolve, _) => {
+  clearReadinessRetry(resetAttempt = true) {
+    clearTimeout(this.readinessRetryTimer);
+    this.readinessRetryTimer = null;
+    this.readinessRetryMovieId = null;
+    if (resetAttempt) this.readinessRetryAttempt = 0;
+  }
+
+  scheduleReadinessRetry(movieId, reason) {
+    if (extractMovieIdFromUrl() !== movieId) {
+      this.clearReadinessRetry();
+      return;
+    }
+    if (this.readinessRetryTimer && this.readinessRetryMovieId === movieId) return;
+    if (this.readinessRetryAttempt >= this.readinessRetryDelays.length) {
+      console.warn('Subtitle readiness retry limit reached', { movieId, reason });
+      return;
+    }
+    const delay = this.readinessRetryDelays[this.readinessRetryAttempt++];
+    this.readinessRetryMovieId = movieId;
+    this.readinessRetryTimer = setTimeout(() => {
+      this.readinessRetryTimer = null;
+      console.log('Subtitle readiness retry', {
+        movieId, reason, attempt: this.readinessRetryAttempt
+      });
+      this.activateManifest(movieId, 'readiness-retry');
+    }, delay);
+  }
+
+  refreshCurrentManifest(reason = 'manual', resetRetry = false) {
+    const movieId = extractMovieIdFromUrl();
+    if (!movieId) {
+      this.clearReadinessRetry();
+      return;
+    }
+    if (resetRetry) this.clearReadinessRetry();
+    console.log('Refreshing subtitle readiness', { movieId, reason });
+    this.activateManifest(movieId, reason);
+  }
+
+  observePlayerReadiness(video) {
+    if (!video || this.observedVideo === video) return;
+    if (this.observedVideo && this.playerReadyHandler) {
+      this.observedVideo.removeEventListener('loadedmetadata', this.playerReadyHandler);
+      this.observedVideo.removeEventListener('canplay', this.playerReadyHandler);
+    }
+    this.observedVideo = video;
+    this.refreshCurrentManifest('player-attached');
+    const ready = event => {
+      if (this.observedVideo !== video) return;
+      video.removeEventListener('loadedmetadata', ready);
+      video.removeEventListener('canplay', ready);
+      this.playerReadyHandler = null;
+      console.log('Player readiness event', { type: event.type, readyState: video.readyState });
+      this.refreshCurrentManifest('player-ready');
+    };
+    this.playerReadyHandler = ready;
+    video.addEventListener('loadedmetadata', ready);
+    video.addEventListener('canplay', ready);
+    if (video.readyState >= 1) {
+      setTimeout(() => ready({ type: 'already-ready' }), 0);
+    }
+  }
+
+  settingsDidLoad() {
+    this.settingsReady = true;
+    const movieId = extractMovieIdFromUrl();
+    const manifest = movieId && this.manifestManager.getManifest(movieId);
+    if (manifest) this.initializeSubtitleSelection(manifest, 'settings-ready');
+  }
+
+  initializeSubtitleSelection(manifest, reason) {
+    if (!this.settingsReady || getPlayableSubtitleCount() === 0 ||
+        this.selectionInitializedMovieId === manifest.movieId) return;
+    this.selectionInitializedMovieId = manifest.movieId;
+    console.log('Initializing subtitle selection', { movieId: manifest.movieId, reason });
+    console.log('Language mode: ', gRenderOptions.secondaryLanguageMode);
+    switch (String(gRenderOptions.secondaryLanguageMode)) {
+      case 'disabled':
+        console.log('Subs disabled.');
+        break;
+      default:
+      case 'audio':
+        try {
+          const audioTracks = manifest.audioTracks || manifest.audio_tracks;
+          const defaultAudioTrack = audioTracks.find(t => t.isNative == true);
+          const defaultAudioLanguage = defaultAudioTrack ? defaultAudioTrack.language : audioTracks[0].language;
+          console.log(`Default audio track language: ${defaultAudioLanguage}`);
+          const autoSubtitleId = gSubtitles.findIndex(t => t.bcp47 == defaultAudioLanguage);
+          if (autoSubtitleId >= 0) {
+            console.log(`Subtitle #${autoSubtitleId} auto-enabled to match audio`);
+            activateSubtitle(autoSubtitleId);
+          } else {
+            console.log(defaultAudioLanguage + ' subs not available.');
+          }
+        } catch (err) {
+          console.error('Default audio track not found, ', err);
+        }
+        break;
+      case 'last':
+        if (gRenderOptions.secondaryLanguageLastUsed) {
+          console.log('Activating last sub language', gRenderOptions.secondaryLanguageLastUsed);
+          try {
+            let lastSubtitleId = gSubtitles.findIndex(t =>
+              t.bcp47 == gRenderOptions.secondaryLanguageLastUsed &&
+              t.isCaption == gRenderOptions.secondaryLanguageLastUsedIsCaption);
+            if (lastSubtitleId == -1) {
+              lastSubtitleId = gSubtitles.findIndex(t => t.bcp47 == gRenderOptions.secondaryLanguageLastUsed);
+            }
+            if (lastSubtitleId >= 0) {
+              console.log(`Subtitle #${lastSubtitleId} enabled`);
+              activateSubtitle(lastSubtitleId);
+            } else {
+              console.log(gRenderOptions.secondaryLanguageLastUsed + ' subs not available.');
+            }
+          } catch (err) {
+            console.error('Error activating last sub language, ', err);
+          }
+        } else {
+          console.log('Last used language is empty, subs disabled.');
+        }
+        break;
+    }
+  }
+
+  busyWaitVideoElement(movieId) {
+    if (this.videoWaitMovieId === movieId && this.videoWaitPromise) {
+      return this.videoWaitPromise;
+    }
+    // Cancel an obsolete manifest's waiter when a newer one arrives.
+    this.cancelVideoWait?.();
+    this.videoWaitMovieId = movieId;
+    this.videoWaitPromise = new Promise((resolve, _) => {
       let timer = 0;
       const intervalId = setInterval(() => {
         const video = document.querySelector('#appMountPoint video');
         if (video) {
           clearInterval(intervalId);
+          this.cancelVideoWait = null;
+          this.videoWaitMovieId = null;
+          this.videoWaitPromise = null;
+          console.log('Netflix video element found');
           resolve(video);
         }
         if (timer * 200 === this.busyWaitTimeout) {
           // Notify user can F5 or just keep wait...
           clearInterval(intervalId);
+          this.cancelVideoWait = null;
+          this.videoWaitMovieId = null;
+          this.videoWaitPromise = null;
+          console.warn('Netflix video element wait timed out');
+          resolve(null);
         }
         timer += 1;
       }, 200);
+      this.cancelVideoWait = () => {
+        clearInterval(intervalId);
+        this.cancelVideoWait = null;
+        this.videoWaitMovieId = null;
+        this.videoWaitPromise = null;
+        resolve(null);
+      };
     });
+    return this.videoWaitPromise;
   }
 
-  activateManifest(movieId) {
+  applySubtitleMetadata(manifest, reason) {
+    const textTracks = manifest.textTracks || manifest.timedtexttracks;
+    if (!Array.isArray(textTracks)) {
+      console.warn('Manifest has no recognized subtitle array');
+      this.scheduleReadinessRetry(manifest.movieId, 'metadata-array-missing');
+      return false;
+    }
+
+    const movieChanged = manifest.movieId !== this.lastMovieId;
+    if (movieChanged) {
+      console.log(`Activating manifest ${manifest.movieId} (last=${this.lastMovieId})`);
+      this.lastMovieId = manifest.movieId;
+      gSubtitles = buildSubtitleList(textTracks);
+      gSubtitleMenu && gSubtitleMenu.render();
+    } else {
+      updateSubtitleList(textTracks);
+      console.log(`Manifest ${manifest.movieId} refreshed`);
+    }
+
+    const summary = summarizeSubtitleTracks(textTracks);
+    const playable = getPlayableSubtitleCount();
+    console.log('Subtitle readiness', { movieId: manifest.movieId, reason, ...summary, visible: playable });
+    if (playable > 0) this.clearReadinessRetry();
+    else this.scheduleReadinessRetry(manifest.movieId, summary.dehydrated ? 'tracks-dehydrated' : 'no-playable-tracks');
+
+    try {
+      const { maxWidth, maxHeight } = (manifest.videoTracks || manifest.video_tracks)[0];
+      gVideoRatio = maxHeight / maxWidth;
+    } catch (err) {
+      if (movieChanged) console.error('Video ratio not available, ', err);
+    }
+
+    // Menu readiness is independent of settings readiness. Automatic selection
+    // runs once both have arrived, preserving Disabled/Last Used on Safari.
+    this.initializeSubtitleSelection(manifest, reason);
+    return true;
+  }
+
+  activateManifest(movieId, reason = 'manifest') {
     const manifest = this.manifestManager.getManifest(movieId);
     if (!manifest) {
       console.log(`Cannot find manifest: ${movieId}`);
+      gSubtitleMenu && gSubtitleMenu.render();
+      this.scheduleReadinessRetry(movieId, 'manifest-missing');
       return;
     }
 
@@ -1238,108 +1600,19 @@ class NflxMultiSubsManager {
       return;
     }
 
-    // Sometime the movieId in URL may be different to the actually playing manifest
-    // Thus we also need to check the player DOM tree...
-    this.busyWaitVideoElement()
+    // Populate the menu before waiting for the video element. This removes the
+    // observed race where the menu exists while player readiness is pending.
+    if (!this.applySubtitleMetadata(manifest, reason)) return;
+
+    const currentVideo = document.querySelector('#appMountPoint video');
+    if (currentVideo && gRendererLoop?.videoElem === currentVideo && gRendererLoop.isRunning) {
+      return;
+    }
+
+    this.busyWaitVideoElement(movieId)
       .then(video => {
-        try {
-          const movieIdInUrl = extractMovieIdFromUrl();
-          let playingManifest = (manifest.movieId === movieId);
-
-          if (!playingManifest) {
-            // magic! ... div.VideoContainer > div#12345678 > video[src=blob:...]
-            const movieIdInPlayerNode = video.parentNode.id;
-            console.log(`Note: movieIdInPlayerNode=${movieIdInPlayerNode}`);
-            playingManifest = movieIdInPlayerNode.includes(manifest.movieId.toString());
-          }
-
-          if (!playingManifest) {
-            console.log(`Ignored: manifest ${manifest.movieId} not playing`);
-            // Ignore but store it.
-            // this.manifestList.push(manifest);
-            return;
-          }
-
-          // Field names below tolerate both the new camelCase manifest schema
-          // (cadmium-0.0058+) and the older snake_case one.
-          const textTracks = manifest.textTracks || manifest.timedtexttracks;
-          const recommendedTextTrackId = manifest.recommendedMedia &&
-            (manifest.recommendedMedia.textTrackId || manifest.recommendedMedia.timedTextTrackId);
-
-          const movieChanged = manifest.movieId !== this.lastMovieId;
-          if (!movieChanged) {
-            updateSubtitleList(textTracks, recommendedTextTrackId);
-            console.log(`Manifest ${manifest.movieId} updated`);
-            return;
-          }
-
-          console.log(`Activating manifest ${manifest.movieId} (last=${this.lastMovieId})`);
-          this.lastMovieId = manifest.movieId;
-
-          // For cadmium-playercore-6.0012.183.041.js and later
-          gSubtitles = buildSubtitleList(textTracks);
-
-          // select subtitle based on language settings
-          console.log('Language mode: ', gRenderOptions.secondaryLanguageMode);
-          switch (String(gRenderOptions.secondaryLanguageMode)) {
-            case 'disabled':
-              console.log('Subs disabled.');
-              break;
-            default:
-            case 'audio':
-              try {
-                // There is also manifest.recommendedMedia.audioTrackId, but it just points to the track with isNative == true
-                const audioTracks = manifest.audioTracks || manifest.audio_tracks;
-                const defaultAudioTrack = audioTracks.find(t => t.isNative == true);
-                const defaultAudioLanguage = (defaultAudioTrack) ? defaultAudioTrack.language : audioTracks[0].language; // fall back to first track if isNative fails
-                console.log(`Default audio track language: ${defaultAudioLanguage}`);
-                const autoSubtitleId = gSubtitles.findIndex(t => t.bcp47 == defaultAudioLanguage);
-                if (autoSubtitleId >= 0) {
-                  console.log(`Subtitle #${autoSubtitleId} auto-enabled to match audio`);
-                  activateSubtitle(autoSubtitleId);
-                } else {
-                  console.log(defaultAudioLanguage + ' subs not available.');
-                }
-              }
-              catch (err) {
-                console.error('Default audio track not found, ', err);
-              }
-              break;
-            case 'last':
-              if (gRenderOptions.secondaryLanguageLastUsed) {
-                console.log('Activating last sub language', gRenderOptions.secondaryLanguageLastUsed)
-                try {
-                  let lastSubtitleId = gSubtitles.findIndex(t => (t.bcp47 == gRenderOptions.secondaryLanguageLastUsed && t.isCaption == gRenderOptions.secondaryLanguageLastUsedIsCaption));
-                  // if can't match CC type, fall back to language only
-                  if (lastSubtitleId == -1)
-                    lastSubtitleId = gSubtitles.findIndex(t => t.bcp47 == gRenderOptions.secondaryLanguageLastUsed);
-                  if (lastSubtitleId >= 0) {
-                    console.log(`Subtitle #${lastSubtitleId} enabled`);
-                    activateSubtitle(lastSubtitleId);
-                  } else {
-                    console.log(gRenderOptions.secondaryLanguageLastUsed + ' subs not available.');
-                  }
-                } catch (err) {
-                  console.error('Error activating last sub language, ', err);
-                }
-              } else {
-                console.log('Last used language is empty, subs disabled.');
-              }
-              break;
-          }
-
-          // retrieve video ratio
-          try {
-            let { maxWidth, maxHeight } = (manifest.videoTracks || manifest.video_tracks)[0];
-            gVideoRatio = maxHeight / maxWidth;
-          }
-          catch (err) {
-            console.error('Video ratio not available, ', err);
-          }
-        }
-        catch (err) {
-          console.error('Fatal: ', err);
-        }
+        if (!video || extractMovieIdFromUrl() != manifest.movieId) return;
+        if (gRendererLoop?.videoElem === video && gRendererLoop.isRunning) return;
 
         if (gRendererLoop) {
           gRendererLoop.stop();
@@ -1363,6 +1636,22 @@ class NflxMultiSubsManager {
   }
 
   updateManifest(manifest) {
+    const tracks = manifest.textTracks || manifest.timedtexttracks;
+    if (!Array.isArray(tracks)) {
+      console.warn('Movie JSON found without subtitle metadata', { movieId: manifest.movieId });
+      return;
+    }
+    console.log('Subtitle metadata found', { movieId: manifest.movieId, tracks: tracks.length });
+    if (BROWSER === 'safari') tracks.forEach(track => {
+      console.log('Track metadata', {
+        id: getTrackId(track), language: track.language, type: track.rawTrackType,
+        hydrated: track.hydrated, none: SubtitleFactory.isNoneTrack(track),
+        formats: Object.entries(getDownloadables(track)).map(([profile, d]) => ({
+          profile, image: !!d.isImage,
+          sources: d.downloadUrls ? Object.keys(d.downloadUrls).length : (d.urls || []).length
+        }))
+      });
+    });
     try {
       console.log(`Intecerpted manifest: ${manifest.movieId}`);
     }
@@ -1370,8 +1659,8 @@ class NflxMultiSubsManager {
       console.warn('Error:', err);
     }
 
-    this.manifestManager.saveManifest(manifest);
-    this.activateManifest(manifest.movieId);
+    const storedManifest = this.manifestManager.saveManifest(manifest);
+    this.activateManifest(storedManifest.movieId, 'manifest-update');
   }
 
   rendererLoopDestroy() {
@@ -1379,8 +1668,7 @@ class NflxMultiSubsManager {
     if (!movieIdInUrl) return;
 
     console.log(`rendererLoop destroyed, trying to activate: ${movieIdInUrl}`);
-    this.lastMovieId = undefined;
-    this.activateManifest(movieIdInUrl);
+    this.activateManifest(movieIdInUrl, 'renderer-recreated');
   }
 }
 
@@ -1388,10 +1676,16 @@ class NflxMultiSubsManager {
 
 const nflxMultiSubsManager = new NflxMultiSubsManager();
 window.__NflxMultiSubs = nflxMultiSubsManager;  // interface between us and the the manifest hook
+// A direct /watch load may create the menu/player before the first manifest.
+// Start the same bounded readiness path used by navigation and menu opening.
+nflxMultiSubsManager.refreshCurrentManifest('startup', true);
 
 // control video playback rate
-const playbackRateController = new PlaybackRateController();
-playbackRateController.activate();
+// Safari port only changes subtitle behavior; leave playback speed to Netflix.
+if (BROWSER !== 'safari') {
+  const playbackRateController = new PlaybackRateController();
+  playbackRateController.activate();
+}
 
 window.addEventListener('keydown', (event) => {
   // toggle subtitles visibility with 'v'
