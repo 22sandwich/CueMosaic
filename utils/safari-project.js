@@ -10,6 +10,7 @@ const hostBundleIdentifier = 'io.22sandwich.cuemosaic';
 const extensionBundleIdentifier = 'io.22sandwich.cuemosaic.extension';
 const marketingVersion = '1.0.0';
 const buildNumber = '1';
+const minimumMacOSVersion = '11.0';
 const appIcon = path.join(root, 'assets/macos/AppIcon.appiconset');
 
 function fail(message) {
@@ -60,6 +61,7 @@ function finalizeProject(project) {
     .replaceAll('io.22sandwich.CueMosaic', hostBundleIdentifier)
     .replaceAll(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${marketingVersion};`)
     .replaceAll(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${buildNumber};`)
+    .replaceAll(/MACOSX_DEPLOYMENT_TARGET = [^;]+;/g, `MACOSX_DEPLOYMENT_TARGET = ${minimumMacOSVersion};`)
     .replaceAll('INFOPLIST_KEY_NSHumanReadableCopyright = "";', 'INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 22sandwich. Portions Copyright © 2021 Dan Chen, Gert Mertes.";')
     .replaceAll(/\s*INFOPLIST_KEY_LSApplicationCategoryType = "public\.app-category\.utilities";\n/g, '\n')
     .replaceAll('INFOPLIST_KEY_NSMainStoryboardFile = Main;', 'INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";\n\t\t\t\tINFOPLIST_KEY_NSMainStoryboardFile = Main;')
@@ -79,6 +81,9 @@ function finalizeProject(project) {
   }
   if ((contents.match(new RegExp(`CURRENT_PROJECT_VERSION = ${buildNumber};`, 'g')) || []).length !== 4) {
     fail(`Generated project does not consistently use build number ${buildNumber}.`);
+  }
+  if ((contents.match(new RegExp(`MACOSX_DEPLOYMENT_TARGET = ${minimumMacOSVersion.replaceAll('.', '\\.')};`, 'g')) || []).length !== 4) {
+    fail(`Generated project does not consistently use macOS deployment target ${minimumMacOSVersion}.`);
   }
 
   const projectRoot = path.dirname(project);

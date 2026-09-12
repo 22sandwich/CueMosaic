@@ -6,10 +6,10 @@ CueMosaic 是基于当前共享源码的 macOS Safari Web Extension。它只使�
 
 ## Requirements
 
-- macOS，可运行对应的完整 Xcode 和 Safari；本机 macOS 26.6.2。
+- macOS 11.0 or later；本机 macOS 26.6.2。
 - 完整 Xcode（本机 26.6，17F113），不能只有 Command Line Tools。打开 Xcode，亲自完成许可协议和首次启动组件安装。
 - Node.js >=20.9.0、npm；本机使用已安装的 Node 20.20.2 / npm 10.8.2。依赖未新增或升级。
-- Safari（本机 26.6.2）。旧 Safari 版本没有做兼容性验收；不宣称支持 iOS、PiP 或仅 video 元素的系统全屏。
+- Safari 14 or later（本机 26.6.2）。发布前仍需在最低版本做验收；不宣称支持 iOS、PiP 或仅 video 元素的系统全屏。
 - 用户自己的 Netflix 登录与正常可播放、同时提供 English (CC) 和中文（简体）的测试 title。
 
 所有命令在本仓库目录执行：
@@ -94,7 +94,7 @@ open safari-project/CueMosaic/CueMosaic.xcodeproj
 `xcodebuild -list` 应显示共享 scheme `CueMosaic`，targets 为 `CueMosaic` 和 `CueMosaic Extension`。
 脚本不自动覆盖已有工程，保留你后续的签名设置；资源引用 `build/safari`，所以再次 webpack build 后，在 Xcode 中重新 Build/Run 即可。
 
-Host App 使用 `io.22sandwich.cuemosaic`，Safari Extension 使用 `io.22sandwich.cuemosaic.extension`。生成脚本会核对两者，并安装仓库内的完整 macOS AppIcon 资源集。此流程不上传 App Store。
+Host App 使用 `io.22sandwich.cuemosaic`，Safari Extension 使用 `io.22sandwich.cuemosaic.extension`。两者的 deployment target 均由生成脚本统一为 macOS 11.0。生成脚本会核对这些值，并安装仓库内的完整 macOS AppIcon 资源集。此流程不上传 App Store。
 
 packager 输出保存到 `safari-project/packager.log`。本机 Xcode 26.6 packager **没有报告 manifest compatibility warnings**。以后工具输出出现 warnings 时必须逐条检查，尤其 content_scripts、run_at、background、storage、web_accessible_resources；这些会影响核心链路。不要因工程生成成功忽略 warning。脚本不使用 `--force`。
 

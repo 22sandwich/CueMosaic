@@ -17,13 +17,13 @@ Status: **Unsigned Release build verified; not yet ready for a signed App Store 
 
 The npm/package version becomes the Safari manifest version. The Xcode finalizer maps the same user-facing version to `MARKETING_VERSION` and maps build 1 to `CURRENT_PROJECT_VERSION` for both targets.
 
-## Platform recommendation
+## Platform requirement
 
-Recommended minimum: **macOS 11.0 with Safari 14 or later**.
+Confirmed minimum: **macOS 11.0 or later, with Safari 14 or later**.
 
 Safari Web Extensions were introduced in Safari 14. The Safari Release build uses Manifest V2 and does not depend on the Safari 15.4 Manifest V3 additions. The native wrapper guards its newer Safari-settings wording with an availability check, and the Safari subtitle download path does not depend on the non-Safari `Promise.any` branch. macOS 11 is the clean baseline that shipped with Safari 14 and avoids relying on a separately upgraded Safari on macOS 10.14 or 10.15.
 
-The generated project's current targets remain inconsistent: the host inherits macOS 26.5 while the extension Info.plist declares macOS 10.14. The compiled extension binary already has a macOS 11.0 load-command minimum, which confirms that 10.14 is not an accurate shipping declaration. Do not publish with this split. After the maintainer confirms the recommendation, set both targets to macOS 11.0 and test the signed app on the oldest supported system. This deployment-target change is intentionally pending confirmation.
+The Host App and Safari Extension deployment targets are both set to macOS 11.0 by the Xcode-project finalizer. Generated Info.plist minimum-system values inherit the same target. The final signed app still needs acceptance testing on macOS 11.0 with Safari 14.
 
 Apple references: [Safari Web Extensions](https://developer.apple.com/documentation/safariservices/safari-web-extensions), [Safari 14 WebExtension introduction](https://webkit.org/blog/11340/new-webkit-features-in-safari-14/).
 
@@ -59,12 +59,13 @@ The source audit found no analytics, tracking, CueMosaic backend, account system
 - Production JavaScript scan: no `console.log`, `console.warn`, `console.error`, or `console.debug` calls remain.
 - Xcode Release build for Apple silicon with code signing disabled: passed, including embedded-extension validation and AppIcon compilation.
 - Built Host App and Extension Info.plists: exact Bundle IDs and version 1.0.0 (1).
+- Xcode configuration check: Host App and Safari Extension both resolve to a macOS 11.0 deployment target.
 
 The unsigned build validates code, resources, Info.plist generation, and embedding. It does not validate Developer Team ownership, distribution certificates, provisioning, signed entitlements, App Store receipt behavior, or App Store Connect acceptance.
 
 ## Remaining blockers
 
-1. Confirm the recommended minimum macOS 11.0 target, apply it to both targets, and test on that minimum system.
+1. Test the signed app on the minimum supported combination: macOS 11.0 with Safari 14.
 2. Sign in to the Apple Developer account in Xcode and select the same Team for both targets.
 3. Verify Automatic Signing can register both Bundle IDs and produce Mac App Store distribution provisioning.
 4. Run a signed Release Archive, then use Organizer's **Validate App** action. Do not upload until the validation result has been reviewed.

@@ -7,6 +7,8 @@
 - App name: **CueMosaic**
 - Marketing version: **1.0.0**
 - Build: **1**
+- Minimum system requirement: **macOS 11.0 or later**
+- Required browser: **Safari 14 or later**
 - Primary category: **Utilities**
 - Secondary category: **Entertainment**
 - Copyright: **© 2026 22sandwich. Portions Copyright © 2021 Dan Chen, Gert Mertes.**
@@ -76,7 +78,7 @@ CueMosaic is a Safari Web Extension for showing a second Netflix-provided subtit
 - Public Support URL: **TBD**
 - Public Privacy Policy URL: **TBD**
 - App Store screenshots and optional preview: **TBD**
-- Final minimum macOS version after maintainer confirmation and acceptance testing: **TBD**
+- Minimum-system acceptance test on macOS 11.0 with Safari 14: **TBD**
 - App privacy answers: revalidate **Data Not Collected** against the final signed archive
 - Trademark and marketplace confusion check: repeat immediately before submission
 - Signing Team, distribution provisioning, archive validation, App Store Connect setup, and review-account handling: manual release steps
