@@ -69,6 +69,7 @@ const configs = browsers.map(browser => {
       new webpack.DefinePlugin({
         VERSION: JSON.stringify(PACKAGE.version),
         BROWSER: JSON.stringify(browser),
+        DEBUG_LOGS: JSON.stringify(process.env.DEBUG_LOGS === '1'),
       }),
     ],
   };

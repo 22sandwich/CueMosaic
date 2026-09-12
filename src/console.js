@@ -1,4 +1,5 @@
-// wraper console.xxx() to add prefix
+// Release builds stay silent so playback and subtitle metadata never reach the
+// browser console. The explicit debug build enables these diagnostics.
 const prefix = BROWSER === 'safari' ? '[CueMosaic Safari]' : 'CueMosaic>';
 // Do not expose signed CDN URLs or raw exceptions (which may contain URLs).
 const safe = value => {
@@ -7,11 +8,12 @@ const safe = value => {
   if (typeof value === 'string') return value.replace(/https?:\/\/[^\s"'<>]+/g, '[URL redacted]');
   return value;
 };
-const console = {
-  log: (...args) => globalThis.console.log(prefix, ...args.map(safe)),
-  warn: (...args) => globalThis.console.warn(prefix, ...args.map(safe)),
-  error: (...args) => globalThis.console.error(prefix, ...args.map(safe)),
-  debug: (...args) => globalThis.console.debug(prefix, ...args.map(safe)),
-};
+const diagnosticsEnabled = typeof DEBUG_LOGS !== 'undefined' && DEBUG_LOGS;
+const emit = method => diagnosticsEnabled
+  ? (...args) => globalThis.console[method](prefix, ...args.map(safe))
+  : () => {};
+const console = Object.fromEntries(
+  ['log', 'warn', 'error', 'debug'].map(method => [method, emit(method)])
+);
 
 module.exports = console;

@@ -8,6 +8,8 @@ const output = path.join(root, 'safari-project');
 const appName = 'CueMosaic';
 const hostBundleIdentifier = 'io.22sandwich.cuemosaic';
 const extensionBundleIdentifier = 'io.22sandwich.cuemosaic.extension';
+const marketingVersion = '1.0.0';
+const buildNumber = '1';
 const appIcon = path.join(root, 'assets/macos/AppIcon.appiconset');
 
 function fail(message) {
@@ -41,7 +43,9 @@ function projects(directory) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const file = path.join(directory, entry.name);
-    if (entry.name.endsWith('.xcodeproj')) return [file];
+    if (entry.name.endsWith('.xcodeproj')) {
+      return fs.existsSync(path.join(file, 'project.pbxproj')) ? [file] : [];
+    }
     return entry.isDirectory() ? projects(file) : [];
   });
 }
@@ -53,7 +57,15 @@ function finalizeProject(project) {
     .replaceAll(`${hostBundleIdentifier}.Extension`, extensionBundleIdentifier)
     .replaceAll('io.22sandwich.CueMosaic.Extension', extensionBundleIdentifier)
     .replaceAll('io.22sandwich.CueMosaic.extension', extensionBundleIdentifier)
-    .replaceAll('io.22sandwich.CueMosaic', hostBundleIdentifier);
+    .replaceAll('io.22sandwich.CueMosaic', hostBundleIdentifier)
+    .replaceAll(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${marketingVersion};`)
+    .replaceAll(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${buildNumber};`)
+    .replaceAll('INFOPLIST_KEY_NSHumanReadableCopyright = "";', 'INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 22sandwich. Portions Copyright © 2021 Dan Chen, Gert Mertes.";')
+    .replaceAll(/\s*INFOPLIST_KEY_LSApplicationCategoryType = "public\.app-category\.utilities";\n/g, '\n')
+    .replaceAll('INFOPLIST_KEY_NSMainStoryboardFile = Main;', 'INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";\n\t\t\t\tINFOPLIST_KEY_NSMainStoryboardFile = Main;')
+    .replaceAll('ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;\n', '')
+    .replaceAll('ENABLE_USER_SELECTED_FILES = readonly;\n', '')
+    .replaceAll('REGISTER_APP_GROUPS = YES;\n', '');
   fs.writeFileSync(projectFile, contents);
 
   if (!contents.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${hostBundleIdentifier};`)) {
@@ -62,8 +74,34 @@ function finalizeProject(project) {
   if (!contents.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${extensionBundleIdentifier};`)) {
     fail(`Generated project is missing extension bundle identifier ${extensionBundleIdentifier}.`);
   }
+  if ((contents.match(new RegExp(`MARKETING_VERSION = ${marketingVersion.replaceAll('.', '\\.')};`, 'g')) || []).length !== 4) {
+    fail(`Generated project does not consistently use marketing version ${marketingVersion}.`);
+  }
+  if ((contents.match(new RegExp(`CURRENT_PROJECT_VERSION = ${buildNumber};`, 'g')) || []).length !== 4) {
+    fail(`Generated project does not consistently use build number ${buildNumber}.`);
+  }
 
   const projectRoot = path.dirname(project);
+  const viewController = path.join(projectRoot, appName, 'ViewController.swift');
+  const extensionHandler = path.join(projectRoot, `${appName} Extension`, 'SafariWebExtensionHandler.swift');
+  let viewControllerContents = fs.readFileSync(viewController, 'utf8');
+  viewControllerContents = viewControllerContents
+    .replaceAll(`${hostBundleIdentifier}.Extension`, extensionBundleIdentifier)
+    .replaceAll('io.22sandwich.CueMosaic.Extension', extensionBundleIdentifier);
+  fs.writeFileSync(viewController, viewControllerContents);
+  if (!viewControllerContents.includes(`let extensionBundleIdentifier = "${extensionBundleIdentifier}"`)) {
+    fail(`Generated host source does not reference extension bundle identifier ${extensionBundleIdentifier}.`);
+  }
+
+  let extensionHandlerContents = fs.readFileSync(extensionHandler, 'utf8');
+  extensionHandlerContents = extensionHandlerContents
+    .replace('import os.log\n', '')
+    .replace(/^\s*os_log\(.+\)\n/m, '');
+  fs.writeFileSync(extensionHandler, extensionHandlerContents);
+  if (/\bos_log\b/.test(extensionHandlerContents)) {
+    fail('Generated native extension handler still contains release logging.');
+  }
+
   const iconCatalog = path.join(projectRoot, appName, 'Assets.xcassets', 'AppIcon.appiconset');
   if (!fs.existsSync(iconCatalog)) fail(`Generated AppIcon catalog not found: ${iconCatalog}`);
   fs.rmSync(iconCatalog, { recursive: true });

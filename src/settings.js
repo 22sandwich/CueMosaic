@@ -1,3 +1,5 @@
+const console = require('./console');
+
 let settings = {};
 let primaryPicker, secondaryPicker;
 
